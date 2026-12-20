@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f5f2">
+  <title>Release notes — Daily stand-up made easy</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: #242323;
+      background: #f6f5f2;
+      --muted: #777571;
+      --line: #e8e6e1;
+      --purple: #6956d8;
+    }
+    * { box-sizing: border-box; }
+    body { min-width: 320px; min-height: 100vh; margin: 0; padding: 48px 24px; }
+    .page { width: min(760px, 100%); margin: 0 auto; }
+    nav { margin-bottom: 24px; }
+    nav a { color: var(--purple); font-size: 13px; font-weight: 650; text-decoration: none; }
+    nav a:hover { text-decoration: underline; text-underline-offset: 3px; }
+    .card { padding: clamp(24px, 5vw, 42px); border: 1px solid var(--line); border-radius: 20px; background: #fff; box-shadow: 0 8px 30px rgb(42 37 25 / 4%); }
+    .eyebrow { margin: 0 0 9px; color: var(--purple); font-size: 12px; font-weight: 750; letter-spacing: .13em; text-transform: uppercase; }
+    h1 { margin: 0; font-size: clamp(32px, 5vw, 46px); letter-spacing: -.055em; }
+    .intro { margin: 10px 0 30px; color: var(--muted); font-size: 16px; line-height: 1.6; }
+    h2 { margin: 0 0 18px; font-size: 20px; letter-spacing: -.025em; }
+    h3 { margin: 0 0 5px; font-size: 15px; }
+    .features { display: grid; gap: 18px; margin: 0; padding: 0; list-style: none; }
+    .features li { padding-bottom: 17px; border-bottom: 1px solid var(--line); }
+    .features li:last-child { padding-bottom: 0; border-bottom: 0; }
+    .features p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.6; }
+    .return-link { display: inline-block; margin-top: 30px; padding: 12px 17px; border-radius: 10px; color: #fff; background: var(--purple); font-size: 14px; font-weight: 700; text-decoration: none; }
+    .return-link:hover { background: #5945c9; }
+    @media (max-width: 720px) { body { padding: 32px 16px; } }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <nav aria-label="Site navigation"><a href="./">← Back to the wheel</a></nav>
+    <article class="card">
+      <p class="eyebrow">Daily stand-up made easy</p>
+      <h1>Release notes</h1>
+      <p class="intro">A quick guide to the features available in the team stand-up wheel.</p>
+
+      <section aria-labelledby="features-title">
+        <h2 id="features-title">Features</h2>
+        <ul class="features">
+          <li>
+            <h3>Spin to choose a speaker</h3>
+            <p>Add names to the session list and spin the wheel to select someone at random. A selected person is excluded from further spins during that round.</p>
+          </li>
+          <li>
+            <h3>Flexible session timing</h3>
+            <p>Choose 15 minutes, 30 minutes, or a custom duration for the current session. Time is split across the names on the wheel. If you spin early, unused time is redistributed among those still available.</p>
+          </li>
+          <li>
+            <h3>Turn countdown</h3>
+            <p>A countdown starts when a name is picked. Reset the picks to start another round.</p>
+          </li>
+          <li>
+            <h3>Teams with saved defaults</h3>
+            <p>Manage teams at the bottom of the main page: create or rename teams, permanently add or remove their members, and set each team’s default minutes. The team picker is ordered alphabetically.</p>
+          </li>
+          <li>
+            <h3>Session-only edits</h3>
+            <p>Adding or removing names in the session list only changes the current round. Reloading the page restores the selected team’s saved names and default minutes.</p>
+          </li>
+          <li>
+            <h3>Shared team data</h3>
+            <p>When the shared database is configured, team settings sync for people who open the invitation link. Use the Share link button to share access. Anyone with that invite can edit the shared teams.</p>
+          </li>
+        </ul>
+      </section>
+
+      <a class="return-link" href="./">Return to the wheel</a>
+    </article>
+  </main>
+</body>
+</html>
