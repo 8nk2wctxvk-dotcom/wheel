@@ -508,7 +508,6 @@
     const SUPABASE_URL = "https://phrpszrxrjtzuljuthno.supabase.co";
     const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_0jbQm-D9JdXYd_Cv76z39g_sEceUY3P";
     const SHARED_STATE_ENDPOINT = `${SUPABASE_URL.replace(/\/+$/, "")}/rest/v1/shared_wheel_state`;
-    const STATISTICS_ENDPOINT = `${SUPABASE_URL.replace(/\/+$/, "")}/rest/v1/speaking_turns`;
     const STATISTICS_WRITE_ENDPOINT = `${SUPABASE_URL.replace(/\/+$/, "")}/rest/v1/rpc/record_speaking_turn`;
     const STATISTICS_PENDING_PREFIX = "pick-a-name-speaking-turn:";
     const SHARED_STATE_ID = "shared";
@@ -573,8 +572,10 @@
     let pendingRemoteWrites = 0;
     let remoteWriteQueue = Promise.resolve();
     let lastRemoteTeamsSnapshot = "";
+    let sessionListModified = false;
     let statisticsDays = 7;
     let statisticsTurns = [];
+    let statisticsTotals = [];
     let statisticsRequest = 0;
     let statisticsLoading = false;
     let statisticsReadError = false;
@@ -606,28 +607,24 @@
 
     function renderStatistics() {
       const start = Date.now() - statisticsDays * 86400000;
-      const turns = new Map();
-      for (const turn of [...statisticsTurns, ...pendingStatisticsTurns()]) {
-        if (!turn || turn.team_id !== selectedTeamId) continue;
-        const previous = turns.get(turn.id);
-        if (!previous || Date.parse(turn.ended_at) > Date.parse(previous.ended_at)) turns.set(turn.id, turn);
-      }
-      if (activeTimer && activeTimer.teamId === selectedTeamId) {
-        turns.set(activeTimer.recordId, {
-          id: activeTimer.recordId,
-          team_id: activeTimer.teamId,
-          person_name: activeTimer.name,
-          started_at: new Date(activeTimer.startedAt).toISOString(),
-          ended_at: new Date().toISOString()
-        });
-      }
       const totals = new Map();
-      for (const turn of turns.values()) {
+      for (const row of statisticsTotals) {
+        if (!row || typeof row.person_name !== "string") continue;
+        const seconds = Number(row.total_seconds);
+        if (Number.isFinite(seconds) && seconds > 0) totals.set(row.person_name, seconds * 1000);
+      }
+      for (const turn of pendingStatisticsTurns()) {
+        if (!turn || turn.team_id !== selectedTeamId) continue;
+        if (activeTimer && turn.id === activeTimer.recordId) continue;
         const startedAt = Date.parse(turn.started_at);
         const endedAt = Date.parse(turn.ended_at);
         if (!Number.isFinite(startedAt) || !Number.isFinite(endedAt)) continue;
         const milliseconds = Math.max(0, Math.min(endedAt, Date.now()) - Math.max(startedAt, start));
         if (milliseconds > 0) totals.set(turn.person_name, (totals.get(turn.person_name) || 0) + milliseconds);
+      }
+      if (activeTimer && activeTimer.teamId === selectedTeamId) {
+        const milliseconds = Math.max(0, Date.now() - Math.max(activeTimer.startedAt, start));
+        totals.set(activeTimer.name, (totals.get(activeTimer.name) || 0) + milliseconds);
       }
       statisticsList.replaceChildren();
       for (const [name, milliseconds] of [...totals].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) {
@@ -661,29 +658,24 @@
       statisticsLoading = true;
       renderStatistics();
       try {
-        const turns = [];
-        for (let offset = 0; ; offset += 1000) {
-          const query = new URLSearchParams({
-            select: "id,team_id,person_name,started_at,ended_at",
-            team_id: `eq.${teamId}`,
-            ended_at: `gt.${cutoff}`,
-            order: "id.asc",
-            limit: "1000",
-            offset: String(offset)
-          });
-          const response = await fetch(`${STATISTICS_ENDPOINT}?${query}`, { headers: statisticsHeaders() });
-          if (!response.ok) throw new Error(`Supabase returned HTTP ${response.status}.`);
-          const page = await response.json();
-          if (!Array.isArray(page)) throw new Error("Invalid statistics response.");
-          turns.push(...page);
-          if (page.length < 1000) break;
-        }
+        const response = await fetch(`${SUPABASE_URL.replace(/\/+$/, "")}/rest/v1/rpc/team_speaking_statistics`, {
+          method: "POST",
+          headers: { ...statisticsHeaders(), "Content-Type": "application/json" },
+          body: JSON.stringify({
+            p_team_id: teamId,
+            p_start: cutoff,
+            p_exclude_id: activeTimer && activeTimer.teamId === teamId ? activeTimer.recordId : null
+          })
+        });
+        if (!response.ok) throw new Error(`Supabase returned HTTP ${response.status}.`);
+        const totals = await response.json();
+        if (!Array.isArray(totals)) throw new Error("Invalid statistics response.");
         if (request !== statisticsRequest) return;
-        statisticsTurns = turns;
+        statisticsTotals = totals;
         statisticsReadError = false;
       } catch (error) {
         if (request !== statisticsRequest) return;
-        statisticsTurns = [];
+        statisticsTotals = [];
         statisticsReadError = true;
         console.error("Could not load speaking-time statistics.", error);
       } finally {
@@ -849,13 +841,19 @@
       if (!response.ok) throw new Error(`Supabase returned HTTP ${response.status}.`);
     }
 
-    function applySharedTeams(sharedTeams) {
+    function applySharedTeams(sharedTeams, initial = false) {
       teams = normalizeSharedTeams(sharedTeams);
       localStorage.setItem(TEAMS_STORAGE_KEY, JSON.stringify(teams));
-      if (!teams.some(team => team.id === cachedSelectedTeamId)) selectedTeamId = teams[0].id;
-      else selectedTeamId = cachedSelectedTeamId;
+      if (initial) {
+        if (!teams.some(team => team.id === cachedSelectedTeamId)) selectedTeamId = teams[0].id;
+        else selectedTeamId = cachedSelectedTeamId;
+      } else if (!teams.some(team => team.id === selectedTeamId)) {
+        selectedTeamId = teams[0].id;
+        sessionListModified = false;
+      }
       localStorage.setItem(SELECTED_TEAM_STORAGE_KEY, selectedTeamId);
-      names = [...getSelectedTeam().names];
+      if (!sessionListModified) names = [...getSelectedTeam().names];
+      else names = [...names];
       selectedMinutes = getSelectedTeam().minutes;
       customMinutesInput.value = [15, 30].includes(selectedMinutes) ? "" : String(selectedMinutes);
       nextPickId = 0;
@@ -863,6 +861,7 @@
       pickedIds.clear();
       remainingSessionSeconds = selectedMinutes * 60;
       rotation = 0;
+      if (initial) sessionListModified = false;
       stopTimer();
       result.textContent = `Shared team data loaded for ${getSelectedTeam().name}.`;
       renderTeams();
@@ -878,7 +877,7 @@
           sharedTeams = await fetchSharedTeams();
         }
         if (!sharedTeams) throw new Error("The shared team record could not be created.");
-        applySharedTeams(sharedTeams);
+        applySharedTeams(sharedTeams, true);
         lastRemoteTeamsSnapshot = JSON.stringify(sharedTeams);
         sharedDatabaseReady = true;
         sharedConnectionPending = false;
@@ -901,8 +900,11 @@
         const sharedTeams = await fetchSharedTeams();
         if (!sharedTeams) throw new Error("The shared team record is missing.");
         const snapshot = JSON.stringify(sharedTeams);
-        if (snapshot === lastRemoteTeamsSnapshot) return;
-        if (spinning || pickedIds.size || activeTimer) {
+        if (snapshot === lastRemoteTeamsSnapshot) {
+          setSharedStatus("Connected — shared team settings are public.");
+          return;
+        }
+        if (spinning || pickedIds.size || activeTimer || sessionListModified) {
           setSharedStatus("Shared changes will load after this round is reset.", "pending");
           return;
         }
@@ -910,15 +912,8 @@
         lastRemoteTeamsSnapshot = snapshot;
         setSharedStatus("Shared team changes received.");
       } catch (error) {
-        sharedDatabaseReady = false;
-        sharedConnectionPending = true;
-        teams = [{ id: "shared-placeholder", name: "Shared wheel", names: [], minutes: 15 }];
-        selectedTeamId = teams[0].id;
-        names = teams[0].names;
-        selectedMinutes = teams[0].minutes;
-        pickIds = [];
-        pickedIds.clear();
-        stopTimer();
+        sharedDatabaseReady = true;
+        sharedConnectionPending = false;
         renderTeams();
         render();
         setSharedStatus("Shared data stopped syncing. Check your connection and Supabase settings.", "error");
@@ -1012,7 +1007,9 @@
       activeTimer = {
         name,
         teamId: selectedTeamId,
-        recordId: crypto.randomUUID(),
+        recordId: typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
         lastCheckpoint: startedAt,
         durationSeconds: seconds,
         startedAt,
@@ -1263,6 +1260,7 @@
         return;
       }
       stopTimer();
+      sessionListModified = false;
       names = [...team.names];
       selectedMinutes = team.minutes;
       customMinutesInput.value = [15, 30].includes(selectedMinutes) ? "" : String(selectedMinutes);
@@ -1279,6 +1277,7 @@
       const team = teams.find(entry => entry.id === teamId);
       if (!team || team.id === selectedTeamId || spinning) return;
       stopTimer();
+      sessionListModified = false;
       selectedTeamId = team.id;
       localStorage.setItem(SELECTED_TEAM_STORAGE_KEY, selectedTeamId);
       names = [...team.names];
@@ -1306,6 +1305,7 @@
         selectedTeamId = teams[0].id;
         localStorage.setItem(SELECTED_TEAM_STORAGE_KEY, selectedTeamId);
         stopTimer();
+        sessionListModified = false;
         names = [...getSelectedTeam().names];
         selectedMinutes = getSelectedTeam().minutes;
         customMinutesInput.value = [15, 30].includes(selectedMinutes) ? "" : String(selectedMinutes);
@@ -1394,6 +1394,7 @@
           pickedIds.delete(pickIds[index]);
           names.splice(index, 1);
           pickIds.splice(index, 1);
+          sessionListModified = true;
           result.textContent = names.length ? "Ready when you are." : "Add some names to get started.";
           render();
         });
@@ -1541,6 +1542,7 @@
         return;
       }
       names.push(...newNames);
+      sessionListModified = true;
       newNames.forEach(() => pickIds.push(nextPickId++));
       input.value = "";
       result.textContent = `Added ${newNames.length} ${newNames.length === 1 ? "name" : "names"}. Ready when you are.`;
@@ -1552,6 +1554,7 @@
       stopTimer();
       remainingSessionSeconds = selectedMinutes * 60;
       names = [];
+      sessionListModified = true;
       pickIds = [];
       pickedIds.clear();
       rotation = 0;
