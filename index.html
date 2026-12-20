@@ -456,8 +456,8 @@
     const LEGACY_NAMES_STORAGE_KEY = "pick-a-name-list";
     const SUPABASE_URL = "https://phrpszrxrjtzuljuthno.supabase.co";
     const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_0jbQm-D9JdXYd_Cv76z39g_sEceUY3P";
-    const SHARED_STATE_ID = "shared";
-    const SHARED_STATE_ENDPOINT = `${SUPABASE_URL.replace(/\/+$/, "")}/rest/v1/shared_wheel_state`;
+    const SUPABASE_RPC_ENDPOINT = `${SUPABASE_URL.replace(/\/+$/, "")}/rest/v1/rpc`;
+    const INVITE_TOKEN = new URLSearchParams(window.location.hash.slice(1)).get("key") || "";
     const colors = ["#f3a899", "#f7cf71", "#9bc9b8", "#a9b5ed", "#d4ade1", "#f3b86e", "#8dc9d5", "#e7a9c5"];
     const canvas = document.querySelector("#wheel");
     const context = canvas.getContext("2d");
@@ -490,8 +490,10 @@
     const namesHint = document.querySelector("#names-hint");
     const sharedStatus = document.querySelector("#shared-status");
 
-    let teams = loadTeams();
-    let selectedTeamId = loadSelectedTeamId();
+    const cachedTeams = loadTeams();
+    const cachedSelectedTeamId = localStorage.getItem(SELECTED_TEAM_STORAGE_KEY);
+    let teams = [{ id: "shared-placeholder", name: "Shared wheel", names: [], minutes: 15 }];
+    let selectedTeamId = teams[0].id;
     let names = getSelectedTeam().names;
     let nextPickId = 0;
     let pickIds = names.map(() => nextPickId++);
@@ -504,7 +506,7 @@
     let activeTimer = null;
     let timerInterval = null;
     let sharedDatabaseReady = false;
-    let sharedConnectionPending = Boolean(SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY);
+    let sharedConnectionPending = true;
     let pendingRemoteWrites = 0;
     let remoteWriteQueue = Promise.resolve();
     let lastRemoteTeamsSnapshot = "";
@@ -549,11 +551,6 @@
       return [{ id: "team-1", name: "Team 1", names: loadLegacyNames(), minutes: loadDuration() }];
     }
 
-    function loadSelectedTeamId() {
-      const saved = localStorage.getItem(SELECTED_TEAM_STORAGE_KEY);
-      return teams.some(team => team.id === saved) ? saved : teams[0].id;
-    }
-
     function getSelectedTeam() {
       return teams.find(team => team.id === selectedTeamId);
     }
@@ -593,28 +590,29 @@
     }
 
     async function fetchSharedTeams() {
-      const response = await fetch(`${SHARED_STATE_ENDPOINT}?select=teams&id=eq.${encodeURIComponent(SHARED_STATE_ID)}`, {
-        headers: {
-          apikey: SUPABASE_PUBLISHABLE_KEY,
-          Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`
-        }
-      });
-      if (!response.ok) throw new Error(`Supabase returned HTTP ${response.status}.`);
-      const rows = await response.json();
-      if (!Array.isArray(rows) || !rows.length) return null;
-      return normalizeSharedTeams(rows[0].teams);
-    }
-
-    async function writeSharedTeams(sharedTeams) {
-      const response = await fetch(`${SHARED_STATE_ENDPOINT}?on_conflict=id`, {
+      const response = await fetch(`${SUPABASE_RPC_ENDPOINT}/read_shared_wheel_state`, {
         method: "POST",
         headers: {
           apikey: SUPABASE_PUBLISHABLE_KEY,
           Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
-          "Content-Type": "application/json",
-          Prefer: "resolution=merge-duplicates,return=minimal"
+          "Content-Type": "application/json"
         },
-        body: JSON.stringify({ id: SHARED_STATE_ID, teams: sharedTeams })
+        body: JSON.stringify({ p_access_token: INVITE_TOKEN })
+      });
+      if (!response.ok) throw new Error(`Supabase returned HTTP ${response.status}.`);
+      const sharedTeams = await response.json();
+      return sharedTeams ? normalizeSharedTeams(sharedTeams) : null;
+    }
+
+    async function writeSharedTeams(sharedTeams) {
+      const response = await fetch(`${SUPABASE_RPC_ENDPOINT}/write_shared_wheel_state`, {
+        method: "POST",
+        headers: {
+          apikey: SUPABASE_PUBLISHABLE_KEY,
+          Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ p_access_token: INVITE_TOKEN, p_teams: sharedTeams })
       });
       if (!response.ok) throw new Error(`Supabase returned HTTP ${response.status}.`);
     }
@@ -622,7 +620,8 @@
     function applySharedTeams(sharedTeams) {
       teams = normalizeSharedTeams(sharedTeams);
       localStorage.setItem(TEAMS_STORAGE_KEY, JSON.stringify(teams));
-      if (!teams.some(team => team.id === selectedTeamId)) selectedTeamId = teams[0].id;
+      if (!teams.some(team => team.id === cachedSelectedTeamId)) selectedTeamId = teams[0].id;
+      else selectedTeamId = cachedSelectedTeamId;
       localStorage.setItem(SELECTED_TEAM_STORAGE_KEY, selectedTeamId);
       names = getSelectedTeam().names;
       selectedMinutes = getSelectedTeam().minutes;
@@ -639,10 +638,14 @@
     }
 
     async function connectSharedDatabase() {
+      if (!INVITE_TOKEN) {
+        setSharedStatus("Open the invitation link to access shared teams.", "error");
+        return;
+      }
       try {
         let sharedTeams = await fetchSharedTeams();
         if (!sharedTeams) {
-          await writeSharedTeams(teams);
+          await writeSharedTeams(normalizeSharedTeams(cachedTeams));
           sharedTeams = await fetchSharedTeams();
         }
         if (!sharedTeams) throw new Error("The shared team record could not be created.");
@@ -650,14 +653,12 @@
         lastRemoteTeamsSnapshot = JSON.stringify(sharedTeams);
         sharedDatabaseReady = true;
         sharedConnectionPending = false;
-        setSharedStatus("Connected — anyone with the page can edit shared teams.");
+        setSharedStatus("Connected — anyone with the invitation link can edit shared teams.");
         render();
         window.setInterval(refreshSharedTeams, 5000);
       } catch (error) {
-        sharedConnectionPending = false;
-        setSharedStatus("Shared database setup failed. Check the Supabase table and access policies.", "error");
+        setSharedStatus("Could not verify this invitation link or connect to shared data.", "error");
         console.error("Could not connect to shared team data.", error);
-        render();
       }
     }
 
@@ -677,6 +678,16 @@
         setSharedStatus("Shared team changes received.");
       } catch (error) {
         sharedDatabaseReady = false;
+        sharedConnectionPending = true;
+        teams = [{ id: "shared-placeholder", name: "Shared wheel", names: [], minutes: 15 }];
+        selectedTeamId = teams[0].id;
+        names = teams[0].names;
+        selectedMinutes = teams[0].minutes;
+        pickIds = [];
+        pickedIds.clear();
+        stopTimer();
+        renderTeams();
+        render();
         setSharedStatus("Shared data stopped syncing. Check your connection and Supabase settings.", "error");
         console.error("Could not refresh shared team data.", error);
       }
@@ -1229,8 +1240,6 @@
     });
 
     new ResizeObserver(drawWheel).observe(canvas);
-    saveTeams();
-    localStorage.setItem(SELECTED_TEAM_STORAGE_KEY, selectedTeamId);
     renderTeams();
     render();
     if (sharedConnectionPending) {
