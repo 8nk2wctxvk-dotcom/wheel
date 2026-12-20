@@ -334,11 +334,12 @@
     .team-info { flex: 1; min-width: 0; }
     .team-name-line { display: flex; align-items: center; gap: 5px; font-weight: 650; }
     .team-details { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; }
-    .team-rename-form { align-items: center; gap: 6px; margin-top: 6px; }
-    .team-edit-input { padding: 7px 8px; }
     .team-config { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
     .team-config summary { color: #4a4845; cursor: pointer; font-size: 13px; font-weight: 650; }
     .team-config-body { display: grid; gap: 10px; margin-top: 10px; }
+    .team-name-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px; align-items: center; }
+    .team-name-form label { grid-column: 1 / -1; color: var(--muted); font-size: 12px; font-weight: 600; }
+    .team-name-form input { padding: 8px 9px; }
     .team-base-names { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
     .team-base-name { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 8px; border-radius: 7px; background: #f5f4f1; font-size: 13px; }
     .team-base-name span { min-width: 0; overflow-wrap: anywhere; }
@@ -874,10 +875,24 @@
           label.append(current);
         }
         nameLine.append(label);
+        const details = document.createElement("span");
+        details.className = "team-details";
+        details.textContent = `${team.names.length} saved ${team.names.length === 1 ? "name" : "names"} · ${team.minutes} min default`;
+
+        const config = document.createElement("details");
+        config.className = "team-config";
+        const configSummary = document.createElement("summary");
+        configSummary.textContent = "Edit team name, permanent names, and default minutes";
+        const configBody = document.createElement("div");
+        configBody.className = "team-config-body";
+
         const renameForm = document.createElement("form");
-        renameForm.className = "team-rename-form";
+        renameForm.className = "team-name-form";
         const nameInput = document.createElement("input");
-        nameInput.className = "team-edit-input";
+        const nameLabel = document.createElement("label");
+        nameLabel.textContent = "Team name";
+        nameLabel.htmlFor = `team-name-${team.id}`;
+        nameInput.id = `team-name-${team.id}`;
         nameInput.type = "text";
         nameInput.maxLength = 30;
         nameInput.value = team.name;
@@ -886,9 +901,9 @@
         const saveName = document.createElement("button");
         saveName.className = "team-save";
         saveName.type = "submit";
-        saveName.textContent = "Save";
+        saveName.textContent = "Save name";
         saveName.disabled = spinning || sharedConnectionPending;
-        renameForm.append(nameInput, saveName);
+        renameForm.append(nameLabel, nameInput, saveName);
         renameForm.addEventListener("submit", event => {
           event.preventDefault();
           if (spinning || sharedConnectionPending) return;
@@ -909,16 +924,6 @@
           renderTeams();
           if (isCurrent) render();
         });
-        const details = document.createElement("span");
-        details.className = "team-details";
-        details.textContent = `${team.names.length} saved ${team.names.length === 1 ? "name" : "names"} · ${team.minutes} min default`;
-
-        const config = document.createElement("details");
-        config.className = "team-config";
-        const configSummary = document.createElement("summary");
-        configSummary.textContent = "Configure permanent names and default minutes";
-        const configBody = document.createElement("div");
-        configBody.className = "team-config-body";
 
         const baseNames = document.createElement("ul");
         baseNames.className = "team-base-names";
@@ -1023,9 +1028,9 @@
           renderTeams();
         });
 
-        configBody.append(baseNames, addMembersForm, defaultTimeForm);
+        configBody.append(renameForm, baseNames, addMembersForm, defaultTimeForm);
         config.append(configSummary, configBody);
-        info.append(nameLine, renameForm, details, config);
+        info.append(nameLine, details, config);
         const remove = document.createElement("button");
         remove.className = "team-delete";
         remove.type = "button";
