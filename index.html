@@ -197,6 +197,9 @@
     }
     .timer-countdown.overtime { color: #ff7777; font-weight: 800; }
     .timer-status { min-width: 76px; color: var(--muted); font-size: 12px; text-align: right; }
+    .finish-turn { margin-top: 10px; padding: 8px 12px; border: 1px solid #7766bd; border-radius: 9px; color: #f1f0f7; background: #302943; font-weight: 650; }
+    .finish-turn:hover { background: #403654; }
+    .finish-turn[hidden] { display: none; }
 
     .list-card { padding: 27px; }
     .list-heading { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
@@ -369,6 +372,15 @@
     }
     .team-delete:hover:not(:disabled) { color: #ff9999; background: #4a2d35; }
     .team-delete:disabled { cursor: not-allowed; opacity: .45; }
+    .statistics { margin-top: 22px; padding: 25px 27px; }
+    .statistics-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+    .statistics-period { display: flex; gap: 8px; }
+    .statistics-description, .statistics-status { color: var(--muted); font-size: 13px; line-height: 1.5; }
+    .statistics-status[data-state="error"] { color: #ff9999; }
+    .statistics-list { display: grid; gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
+    .statistics-row { display: flex; justify-content: space-between; gap: 12px; padding: 10px 13px; border: 1px solid var(--line); border-radius: 10px; background: #292938; }
+    .statistics-row span:first-child { overflow-wrap: anywhere; }
+    .statistics-row strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
     .sr-only {
       position: absolute;
       width: 1px;
@@ -438,6 +450,7 @@
           <time class="timer-countdown" id="timer-countdown" aria-label="Time remaining">00:00</time>
           <span class="timer-status" id="timer-status" aria-live="polite"></span>
         </div>
+        <button class="finish-turn" id="finish-turn" type="button" hidden>Finish turn</button>
       </section>
 
       <section class="card list-card" aria-labelledby="names-title">
@@ -474,6 +487,18 @@
       <p class="team-message" id="team-message" aria-live="polite"></p>
       <ul class="team-list" id="team-list"></ul>
     </section>
+    <section class="card statistics" aria-labelledby="statistics-title">
+      <div class="statistics-header">
+        <h2 id="statistics-title">Team statistics</h2>
+        <div class="statistics-period" role="group" aria-label="Statistics period">
+          <button class="time-option" type="button" data-statistics-days="7" aria-pressed="true">1 week</button>
+          <button class="time-option" type="button" data-statistics-days="30" aria-pressed="false">1 month</button>
+        </div>
+      </div>
+      <p class="statistics-description">Public statistics for the selected team, recorded from the start of each turn until the next spin, Finish turn, or leaving the page. Includes overtime; past turns cannot be recovered.</p>
+      <p class="statistics-status" id="statistics-status" aria-live="polite">Loading statistics…</p>
+      <ul class="statistics-list" id="statistics-list"></ul>
+    </section>
   </div>
 
   <script>
@@ -483,6 +508,9 @@
     const SUPABASE_URL = "https://phrpszrxrjtzuljuthno.supabase.co";
     const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_0jbQm-D9JdXYd_Cv76z39g_sEceUY3P";
     const SHARED_STATE_ENDPOINT = `${SUPABASE_URL.replace(/\/+$/, "")}/rest/v1/shared_wheel_state`;
+    const STATISTICS_ENDPOINT = `${SUPABASE_URL.replace(/\/+$/, "")}/rest/v1/speaking_turns`;
+    const STATISTICS_WRITE_ENDPOINT = `${SUPABASE_URL.replace(/\/+$/, "")}/rest/v1/rpc/record_speaking_turn`;
+    const STATISTICS_PENDING_PREFIX = "pick-a-name-speaking-turn:";
     const SHARED_STATE_ID = "shared";
     sessionStorage.removeItem("pick-a-name-invite-code");
     if (window.location.hash) {
@@ -504,8 +532,9 @@
     const timerName = document.querySelector("#timer-name");
     const timerCountdown = document.querySelector("#timer-countdown");
     const timerStatus = document.querySelector("#timer-status");
+    const finishTurnButton = document.querySelector("#finish-turn");
     const allocationSummary = document.querySelector("#allocation-summary");
-    const timeOptions = [...document.querySelectorAll(".time-option")];
+    const timeOptions = [...document.querySelectorAll(".time-picker .time-option")];
     const fixedTimeOptions = timeOptions.filter(option => option.dataset.minutes);
     const customTimeForm = document.querySelector("#custom-time-form");
     const customMinutesInput = document.querySelector("#custom-minutes");
@@ -519,6 +548,9 @@
     const namesTitle = document.querySelector("#names-title");
     const namesHint = document.querySelector("#names-hint");
     const sharedStatus = document.querySelector("#shared-status");
+    const statisticsStatus = document.querySelector("#statistics-status");
+    const statisticsList = document.querySelector("#statistics-list");
+    const statisticsPeriodButtons = [...document.querySelectorAll("[data-statistics-days]")];
 
     const cachedTeams = loadTeams();
     const cachedSelectedTeamId = localStorage.getItem(SELECTED_TEAM_STORAGE_KEY);
@@ -541,6 +573,176 @@
     let pendingRemoteWrites = 0;
     let remoteWriteQueue = Promise.resolve();
     let lastRemoteTeamsSnapshot = "";
+    let statisticsDays = 7;
+    let statisticsTurns = [];
+    let statisticsRequest = 0;
+    let statisticsLoading = false;
+    let statisticsReadError = false;
+    let statisticsWriteError = false;
+    let statisticsStorageError = false;
+    let statisticsSyncing = false;
+
+    function statisticsHeaders() {
+      return {
+        apikey: SUPABASE_PUBLISHABLE_KEY,
+        Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`
+      };
+    }
+
+    function pendingStatisticsTurns() {
+      const turns = [];
+      for (let index = 0; index < localStorage.length; index += 1) {
+        const key = localStorage.key(index);
+        if (!key || !key.startsWith(STATISTICS_PENDING_PREFIX)) continue;
+        try {
+          turns.push(JSON.parse(localStorage.getItem(key)));
+        } catch (error) {
+          console.error("Could not read a pending speaking-time record.", error);
+          statisticsWriteError = true;
+        }
+      }
+      return turns;
+    }
+
+    function renderStatistics() {
+      const start = Date.now() - statisticsDays * 86400000;
+      const turns = new Map();
+      for (const turn of [...statisticsTurns, ...pendingStatisticsTurns()]) {
+        if (!turn || turn.team_id !== selectedTeamId) continue;
+        const previous = turns.get(turn.id);
+        if (!previous || Date.parse(turn.ended_at) > Date.parse(previous.ended_at)) turns.set(turn.id, turn);
+      }
+      if (activeTimer && activeTimer.teamId === selectedTeamId) {
+        turns.set(activeTimer.recordId, {
+          id: activeTimer.recordId,
+          team_id: activeTimer.teamId,
+          person_name: activeTimer.name,
+          started_at: new Date(activeTimer.startedAt).toISOString(),
+          ended_at: new Date().toISOString()
+        });
+      }
+      const totals = new Map();
+      for (const turn of turns.values()) {
+        const startedAt = Date.parse(turn.started_at);
+        const endedAt = Date.parse(turn.ended_at);
+        if (!Number.isFinite(startedAt) || !Number.isFinite(endedAt)) continue;
+        const milliseconds = Math.max(0, Math.min(endedAt, Date.now()) - Math.max(startedAt, start));
+        if (milliseconds > 0) totals.set(turn.person_name, (totals.get(turn.person_name) || 0) + milliseconds);
+      }
+      statisticsList.replaceChildren();
+      for (const [name, milliseconds] of [...totals].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) {
+        const row = document.createElement("li");
+        row.className = "statistics-row";
+        const label = document.createElement("span");
+        label.textContent = name;
+        const time = document.createElement("strong");
+        time.textContent = formatDuration(Math.floor(milliseconds / 1000));
+        row.append(label, time);
+        statisticsList.append(row);
+      }
+      statisticsStatus.dataset.state = statisticsReadError || statisticsWriteError || statisticsStorageError ? "error" : "";
+      if (statisticsStorageError) {
+        statisticsStatus.textContent = "A speaking time could not be saved in this browser. Check your browser storage.";
+      } else if (statisticsReadError || statisticsWriteError) {
+        statisticsStatus.textContent = "Statistics could not sync. Check your connection and run the statistics setup SQL in Supabase; unsent times remain in this browser.";
+      } else if (statisticsLoading) {
+        statisticsStatus.textContent = "Loading statistics…";
+      } else {
+        statisticsStatus.textContent = totals.size
+          ? `Showing ${getSelectedTeam().name} for the last ${statisticsDays} days.`
+          : `No speaking time recorded for ${getSelectedTeam().name} in the last ${statisticsDays} days.`;
+      }
+    }
+
+    async function refreshStatistics() {
+      const request = ++statisticsRequest;
+      const teamId = selectedTeamId;
+      const cutoff = new Date(Date.now() - statisticsDays * 86400000).toISOString();
+      statisticsLoading = true;
+      renderStatistics();
+      try {
+        const turns = [];
+        for (let offset = 0; ; offset += 1000) {
+          const query = new URLSearchParams({
+            select: "id,team_id,person_name,started_at,ended_at",
+            team_id: `eq.${teamId}`,
+            ended_at: `gt.${cutoff}`,
+            order: "id.asc",
+            limit: "1000",
+            offset: String(offset)
+          });
+          const response = await fetch(`${STATISTICS_ENDPOINT}?${query}`, { headers: statisticsHeaders() });
+          if (!response.ok) throw new Error(`Supabase returned HTTP ${response.status}.`);
+          const page = await response.json();
+          if (!Array.isArray(page)) throw new Error("Invalid statistics response.");
+          turns.push(...page);
+          if (page.length < 1000) break;
+        }
+        if (request !== statisticsRequest) return;
+        statisticsTurns = turns;
+        statisticsReadError = false;
+      } catch (error) {
+        if (request !== statisticsRequest) return;
+        statisticsTurns = [];
+        statisticsReadError = true;
+        console.error("Could not load speaking-time statistics.", error);
+      } finally {
+        if (request === statisticsRequest) {
+          statisticsLoading = false;
+          renderStatistics();
+        }
+      }
+    }
+
+    function checkpointSpeakingTurn(timer, endedAt = Date.now()) {
+      const turn = {
+        id: timer.recordId,
+        team_id: timer.teamId,
+        person_name: timer.name,
+        started_at: new Date(timer.startedAt).toISOString(),
+        ended_at: new Date(Math.max(timer.startedAt, endedAt)).toISOString()
+      };
+      try {
+        localStorage.setItem(STATISTICS_PENDING_PREFIX + turn.id, JSON.stringify(turn));
+        timer.lastCheckpoint = endedAt;
+        void syncPendingStatistics();
+      } catch (error) {
+        statisticsStorageError = true;
+        console.error("Could not save speaking time in this browser.", error);
+        renderStatistics();
+      }
+    }
+
+    async function syncPendingStatistics() {
+      if (statisticsSyncing) return;
+      statisticsSyncing = true;
+      try {
+        for (const turn of pendingStatisticsTurns()) {
+          const response = await fetch(STATISTICS_WRITE_ENDPOINT, {
+            method: "POST",
+            headers: { ...statisticsHeaders(), "Content-Type": "application/json" },
+            body: JSON.stringify({
+              p_id: turn.id,
+              p_team_id: turn.team_id,
+              p_person_name: turn.person_name,
+              p_started_at: turn.started_at,
+              p_ended_at: turn.ended_at
+            }),
+            keepalive: true
+          });
+          if (!response.ok) throw new Error(`Supabase returned HTTP ${response.status}.`);
+          const key = STATISTICS_PENDING_PREFIX + turn.id;
+          if (localStorage.getItem(key) === JSON.stringify(turn)) localStorage.removeItem(key);
+        }
+        statisticsWriteError = false;
+      } catch (error) {
+        statisticsWriteError = true;
+        console.error("Could not sync speaking-time statistics.", error);
+      } finally {
+        statisticsSyncing = false;
+        void refreshStatistics();
+      }
+    }
 
     function loadLegacyNames() {
       try {
@@ -665,6 +867,7 @@
       result.textContent = `Shared team data loaded for ${getSelectedTeam().name}.`;
       renderTeams();
       render();
+      void refreshStatistics();
     }
 
     async function connectSharedDatabase() {
@@ -796,8 +999,11 @@
     function stopTimer() {
       if (timerInterval !== null) clearInterval(timerInterval);
       timerInterval = null;
+      if (activeTimer) checkpointSpeakingTurn(activeTimer);
       activeTimer = null;
       timerPanel.hidden = true;
+      finishTurnButton.hidden = true;
+      renderStatistics();
     }
 
     function startTimer(name, seconds) {
@@ -805,6 +1011,9 @@
       const startedAt = Date.now();
       activeTimer = {
         name,
+        teamId: selectedTeamId,
+        recordId: crypto.randomUUID(),
+        lastCheckpoint: startedAt,
         durationSeconds: seconds,
         startedAt,
         endsAt: startedAt + seconds * 1000,
@@ -813,6 +1022,8 @@
       timerName.textContent = `${name}'s turn`;
       timerStatus.textContent = "Time remaining";
       timerPanel.hidden = false;
+      finishTurnButton.hidden = false;
+      checkpointSpeakingTurn(activeTimer, startedAt);
 
       function updateCountdown() {
         const remaining = getRemainingTimerSeconds();
@@ -823,6 +1034,8 @@
         timerCountdown.classList.toggle("overtime", isOvertime);
         timerCountdown.setAttribute("aria-label", isOvertime ? "Time over" : "Time remaining");
         timerStatus.textContent = isOvertime ? "Overtime" : "Time remaining";
+        if (Date.now() - activeTimer.lastCheckpoint >= 10000) checkpointSpeakingTurn(activeTimer);
+        renderStatistics();
       }
 
       updateCountdown();
@@ -1080,6 +1293,7 @@
       result.textContent = `Ready for ${team.name}.`;
       renderTeams();
       render();
+      void refreshStatistics();
     }
 
     function deleteTeam(teamId) {
@@ -1105,6 +1319,7 @@
       }
       teamMessage.textContent = `Deleted ${team.name}.`;
       renderTeams();
+      void refreshStatistics();
     }
 
     teamSelect.addEventListener("change", () => switchTeam(teamSelect.value));
@@ -1353,6 +1568,15 @@
       render();
     });
 
+    finishTurnButton.addEventListener("click", () => {
+      if (!activeTimer) return;
+      const name = activeTimer.name;
+      remainingSessionSeconds = getRemainingSessionSeconds();
+      stopTimer();
+      result.textContent = `${name}'s turn is finished.`;
+      render();
+    });
+
     spinButton.addEventListener("click", () => {
       const availableIndexes = getAvailableIndexes();
       if (!availableIndexes.length || spinning) return;
@@ -1365,10 +1589,7 @@
         return;
       }
       remainingSessionSeconds = getRemainingSessionSeconds();
-      if (timerInterval !== null) clearInterval(timerInterval);
-      timerInterval = null;
-      activeTimer = null;
-      timerPanel.hidden = true;
+      stopTimer();
       const winnerIndex = availableIndexes[winnerSegment];
       const winnerName = names[winnerIndex];
       const winnerId = pickIds[winnerIndex];
@@ -1408,9 +1629,25 @@
       requestAnimationFrame(animate);
     });
 
+    statisticsPeriodButtons.forEach(button => {
+      button.addEventListener("click", () => {
+        statisticsDays = Number(button.dataset.statisticsDays);
+        statisticsPeriodButtons.forEach(option => option.setAttribute("aria-pressed", String(option === button)));
+        void refreshStatistics();
+      });
+    });
+    window.addEventListener("pagehide", () => {
+      if (!activeTimer) return;
+      remainingSessionSeconds = getRemainingSessionSeconds();
+      stopTimer();
+    });
+    window.setInterval(() => {
+      void syncPendingStatistics();
+    }, 10000);
     new ResizeObserver(drawWheel).observe(canvas);
     renderTeams();
     render();
+    void syncPendingStatistics();
     if (sharedConnectionPending) {
       void connectSharedDatabase();
     } else {
