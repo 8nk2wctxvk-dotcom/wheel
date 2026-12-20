@@ -317,7 +317,7 @@
     }
     .team-row {
       display: flex;
-      align-items: center;
+      align-items: flex-start;
       justify-content: space-between;
       gap: 10px;
       min-height: 43px;
@@ -328,11 +328,25 @@
       font-size: 14px;
     }
     .team-row[aria-current="true"] { border-color: #cbc3f6; background: #faf9ff; }
-    .team-info { min-width: 0; }
+    .team-info { flex: 1; min-width: 0; }
     .team-name-line { display: flex; align-items: center; gap: 5px; font-weight: 650; }
     .team-details { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; }
     .team-rename-form { align-items: center; gap: 6px; margin-top: 6px; }
     .team-edit-input { padding: 7px 8px; }
+    .team-config { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+    .team-config summary { color: #4a4845; cursor: pointer; font-size: 13px; font-weight: 650; }
+    .team-config-body { display: grid; gap: 10px; margin-top: 10px; }
+    .team-base-names { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
+    .team-base-name { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 8px; border-radius: 7px; background: #f5f4f1; font-size: 13px; }
+    .team-base-name span { min-width: 0; overflow-wrap: anywhere; }
+    .team-base-name-remove { flex: 0 0 auto; padding: 3px 6px; border: 0; border-radius: 6px; color: #777571; background: transparent; }
+    .team-base-name-remove:hover:not(:disabled) { color: #a33b3b; background: #f8eeee; }
+    .team-config-add-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px; }
+    .team-config-add-form textarea { min-height: 58px; padding: 8px 9px; font-size: 13px; }
+    .team-default-time-form { display: flex; align-items: center; gap: 8px; }
+    .team-default-time-form label { color: var(--muted); font-size: 12px; font-weight: 600; }
+    .team-default-time-form input { width: 90px; padding: 7px 8px; text-align: center; }
+    .team-config-add-form .team-save { align-self: stretch; }
     .team-save {
       flex: 0 0 auto;
       padding: 7px 9px;
@@ -347,6 +361,7 @@
     .team-current { margin-left: 6px; color: var(--purple); font-size: 11px; font-weight: 700; }
     .team-delete {
       flex: 0 0 auto;
+      align-self: flex-start;
       padding: 5px 8px;
       border: 0;
       border-radius: 7px;
@@ -400,7 +415,7 @@
             <button class="share-button" id="share-link" type="button" disabled>Share link</button>
           </div>
           <div class="time-picker" role="group" aria-label="Total time to distribute">
-            <span class="time-label">Minutes for selected team</span>
+            <span class="time-label">Minutes this session</span>
             <button class="time-option" type="button" data-minutes="15" aria-pressed="true">15 min</button>
             <button class="time-option" type="button" data-minutes="30" aria-pressed="false">30 min</button>
             <form class="custom-time-form" id="custom-time-form">
@@ -427,11 +442,11 @@
 
       <section class="card list-card" aria-labelledby="names-title">
         <div class="list-heading">
-          <h2 id="names-title">Team members</h2>
+          <h2 id="names-title">Session list</h2>
           <span class="count" id="count">0 names</span>
         </div>
         <p class="allocation-summary" id="allocation-summary" aria-live="polite"></p>
-        <p class="hint" id="names-hint">Add or remove names for the selected team here.</p>
+        <p class="hint" id="names-hint">Changes here are for this session only. Configure permanent team members below.</p>
         <form id="name-form">
           <label class="sr-only" for="name-input">Enter one or more names</label>
           <textarea id="name-input" maxlength="5000" rows="3" placeholder="Alex, Sam, Jordan" autocomplete="off"></textarea>
@@ -441,7 +456,7 @@
         <p class="empty" id="empty">No names yet — add one above.</p>
         <div class="list-actions">
           <button class="reset-button" id="reset-picks" type="button" hidden>Reset picks</button>
-          <button class="clear-button" id="clear" type="button" hidden>Clear all names</button>
+          <button class="clear-button" id="clear" type="button" hidden>Clear session list</button>
         </div>
       </section>
     </main>
@@ -449,7 +464,7 @@
     <section class="card team-manager" aria-labelledby="teams-title">
       <div class="team-manager-heading">
         <h2 id="teams-title">Manage teams</h2>
-        <p>Rename teams here. Select one above to edit its members and minutes; add or remove names in that team’s panel.</p>
+        <p>Configure each team’s permanent name list and default minutes here. Changes in the session list above reset when the page is reloaded.</p>
       </div>
       <form class="team-form" id="team-form">
         <label class="sr-only" for="team-name-input">New team name</label>
@@ -510,7 +525,7 @@
     const cachedSelectedTeamId = localStorage.getItem(SELECTED_TEAM_STORAGE_KEY);
     let teams = [{ id: "shared-placeholder", name: "Shared wheel", names: [], minutes: 15 }];
     let selectedTeamId = teams[0].id;
-    let names = getSelectedTeam().names;
+    let names = [...getSelectedTeam().names];
     let nextPickId = 0;
     let pickIds = names.map(() => nextPickId++);
     const pickedIds = new Set();
@@ -639,7 +654,7 @@
       if (!teams.some(team => team.id === cachedSelectedTeamId)) selectedTeamId = teams[0].id;
       else selectedTeamId = cachedSelectedTeamId;
       localStorage.setItem(SELECTED_TEAM_STORAGE_KEY, selectedTeamId);
-      names = getSelectedTeam().names;
+      names = [...getSelectedTeam().names];
       selectedMinutes = getSelectedTeam().minutes;
       customMinutesInput.value = [15, 30].includes(selectedMinutes) ? "" : String(selectedMinutes);
       nextPickId = 0;
@@ -730,12 +745,6 @@
         .finally(() => {
           pendingRemoteWrites -= 1;
         });
-    }
-
-    function saveNames() {
-      getSelectedTeam().names = names;
-      saveTeams();
-      renderTeams();
     }
 
     function loadDuration() {
@@ -876,6 +885,7 @@
         renameForm.append(nameInput, saveName);
         renameForm.addEventListener("submit", event => {
           event.preventDefault();
+          if (spinning || sharedConnectionPending) return;
           const name = nameInput.value.trim().slice(0, 30);
           if (!name) {
             teamMessage.textContent = "Team names cannot be empty.";
@@ -895,8 +905,121 @@
         });
         const details = document.createElement("span");
         details.className = "team-details";
-        details.textContent = `${team.names.length} ${team.names.length === 1 ? "name" : "names"} · ${team.minutes} min`;
-        info.append(nameLine, renameForm, details);
+        details.textContent = `${team.names.length} saved ${team.names.length === 1 ? "name" : "names"} · ${team.minutes} min default`;
+
+        const config = document.createElement("details");
+        config.className = "team-config";
+        const configSummary = document.createElement("summary");
+        configSummary.textContent = "Configure permanent names and default minutes";
+        const configBody = document.createElement("div");
+        configBody.className = "team-config-body";
+
+        const baseNames = document.createElement("ul");
+        baseNames.className = "team-base-names";
+        if (!team.names.length) {
+          const emptyNames = document.createElement("li");
+          emptyNames.className = "team-details";
+          emptyNames.textContent = "No permanent names yet.";
+          baseNames.append(emptyNames);
+        }
+        team.names.forEach((member, index) => {
+          const memberRow = document.createElement("li");
+          memberRow.className = "team-base-name";
+          const memberLabel = document.createElement("span");
+          memberLabel.textContent = member;
+          const removeMember = document.createElement("button");
+          removeMember.className = "team-base-name-remove";
+          removeMember.type = "button";
+          removeMember.textContent = "Remove";
+          removeMember.setAttribute("aria-label", `Remove ${member} permanently from ${team.name}`);
+          removeMember.disabled = spinning || sharedConnectionPending;
+          removeMember.addEventListener("click", () => {
+            if (spinning || sharedConnectionPending) return;
+            team.names.splice(index, 1);
+            saveTeams();
+            teamMessage.textContent = `Removed ${member} from ${team.name}'s saved list.`;
+            applyTeamConfiguration(team);
+            renderTeams();
+          });
+          memberRow.append(memberLabel, removeMember);
+          baseNames.append(memberRow);
+        });
+
+        const addMembersForm = document.createElement("form");
+        addMembersForm.className = "team-config-add-form";
+        const membersInput = document.createElement("textarea");
+        membersInput.maxLength = 5000;
+        membersInput.rows = 2;
+        membersInput.placeholder = "Add names, separated by commas or new lines";
+        membersInput.setAttribute("aria-label", `Add permanent names to ${team.name}`);
+        membersInput.disabled = spinning || sharedConnectionPending;
+        const addMembersButton = document.createElement("button");
+        addMembersButton.className = "team-save";
+        addMembersButton.type = "submit";
+        addMembersButton.textContent = "Add names";
+        addMembersButton.disabled = spinning || sharedConnectionPending;
+        addMembersForm.append(membersInput, addMembersButton);
+        addMembersForm.addEventListener("submit", event => {
+          event.preventDefault();
+          if (spinning || sharedConnectionPending) return;
+          const newMembers = membersInput.value.split(/[,\r\n]+/).map(member => member.trim()).filter(Boolean);
+          if (!newMembers.length) {
+            teamMessage.textContent = "Enter one or more names to add to the team.";
+            membersInput.focus();
+            return;
+          }
+          if (newMembers.some(member => member.length > 40)) {
+            teamMessage.textContent = "Each team name must be 40 characters or fewer.";
+            return;
+          }
+          if (team.names.length + newMembers.length > 100) {
+            teamMessage.textContent = `A team can have up to 100 names. There is room for ${100 - team.names.length} more.`;
+            return;
+          }
+          team.names.push(...newMembers);
+          saveTeams();
+          teamMessage.textContent = `Added ${newMembers.length} permanent ${newMembers.length === 1 ? "name" : "names"} to ${team.name}.`;
+          applyTeamConfiguration(team);
+          renderTeams();
+        });
+
+        const defaultTimeForm = document.createElement("form");
+        defaultTimeForm.className = "team-default-time-form";
+        const defaultTimeLabel = document.createElement("label");
+        defaultTimeLabel.textContent = "Default minutes";
+        const defaultTimeInput = document.createElement("input");
+        defaultTimeInput.type = "number";
+        defaultTimeInput.min = "1";
+        defaultTimeInput.max = "1440";
+        defaultTimeInput.step = "1";
+        defaultTimeInput.value = String(team.minutes);
+        defaultTimeInput.setAttribute("aria-label", `Default minutes for ${team.name}`);
+        defaultTimeInput.disabled = spinning || sharedConnectionPending;
+        const saveDefaultTime = document.createElement("button");
+        saveDefaultTime.className = "team-save";
+        saveDefaultTime.type = "submit";
+        saveDefaultTime.textContent = "Save";
+        saveDefaultTime.disabled = spinning || sharedConnectionPending;
+        defaultTimeForm.append(defaultTimeLabel, defaultTimeInput, saveDefaultTime);
+        defaultTimeForm.addEventListener("submit", event => {
+          event.preventDefault();
+          if (spinning || sharedConnectionPending) return;
+          const minutes = Number(defaultTimeInput.value);
+          if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) {
+            teamMessage.textContent = "Enter a whole number from 1 to 1440 minutes.";
+            defaultTimeInput.focus();
+            return;
+          }
+          team.minutes = minutes;
+          saveTeams();
+          teamMessage.textContent = `Saved ${minutes} minutes as the default for ${team.name}.`;
+          applyTeamConfiguration(team);
+          renderTeams();
+        });
+
+        configBody.append(baseNames, addMembersForm, defaultTimeForm);
+        config.append(configSummary, configBody);
+        info.append(nameLine, renameForm, details, config);
         const remove = document.createElement("button");
         remove.className = "team-delete";
         remove.type = "button";
@@ -910,13 +1033,32 @@
       teamSelect.value = selectedTeamId;
     }
 
+    function applyTeamConfiguration(team) {
+      if (team.id !== selectedTeamId) return;
+      if (spinning || pickedIds.size || activeTimer) {
+        teamMessage.textContent = `${team.name} was saved. Changes apply after switching teams or reloading the page.`;
+        return;
+      }
+      stopTimer();
+      names = [...team.names];
+      selectedMinutes = team.minutes;
+      customMinutesInput.value = [15, 30].includes(selectedMinutes) ? "" : String(selectedMinutes);
+      nextPickId = 0;
+      pickIds = names.map(() => nextPickId++);
+      pickedIds.clear();
+      remainingSessionSeconds = selectedMinutes * 60;
+      rotation = 0;
+      result.textContent = `Ready for ${team.name}.`;
+      render();
+    }
+
     function switchTeam(teamId) {
       const team = teams.find(entry => entry.id === teamId);
       if (!team || team.id === selectedTeamId || spinning) return;
       stopTimer();
       selectedTeamId = team.id;
       localStorage.setItem(SELECTED_TEAM_STORAGE_KEY, selectedTeamId);
-      names = team.names;
+      names = [...team.names];
       selectedMinutes = team.minutes;
       customMinutesInput.value = [15, 30].includes(selectedMinutes) ? "" : String(selectedMinutes);
       durationError.textContent = "";
@@ -940,7 +1082,7 @@
         selectedTeamId = teams[0].id;
         localStorage.setItem(SELECTED_TEAM_STORAGE_KEY, selectedTeamId);
         stopTimer();
-        names = getSelectedTeam().names;
+        names = [...getSelectedTeam().names];
         selectedMinutes = getSelectedTeam().minutes;
         customMinutesInput.value = [15, 30].includes(selectedMinutes) ? "" : String(selectedMinutes);
         nextPickId = 0;
@@ -997,7 +1139,7 @@
         id: `team-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         name: name.slice(0, 30),
         names: [],
-        minutes: selectedMinutes
+        minutes: 15
       };
       teams.push(team);
       saveTeams();
@@ -1048,7 +1190,6 @@
           pickedIds.delete(pickIds[index]);
           names.splice(index, 1);
           pickIds.splice(index, 1);
-          saveNames();
           result.textContent = names.length ? "Ready when you are." : "Add some names to get started.";
           render();
         });
@@ -1058,8 +1199,8 @@
 
       const availableIndexes = getAvailableIndexes();
       count.textContent = pickedIds.size ? `${availableIndexes.length} left` : `${names.length} ${names.length === 1 ? "name" : "names"}`;
-      namesTitle.textContent = `Names in ${getSelectedTeam().name}`;
-      namesHint.textContent = `Add or remove names for ${getSelectedTeam().name}. Separate names with commas or Shift+Enter; spinning early splits unused team time across names still available.`;
+      namesTitle.textContent = `Session list for ${getSelectedTeam().name}`;
+      namesHint.textContent = `Changes here are for this session only and reset on reload. Add multiple names with commas or new lines; edit permanent names in team configuration below.`;
       allocationSummary.textContent = !names.length
         ? `${selectedMinutes} min total. Add names to split the time.`
         : availableIndexes.length
@@ -1093,10 +1234,7 @@
     fixedTimeOptions.forEach(option => {
       option.addEventListener("click", () => {
         selectedMinutes = Number(option.dataset.minutes);
-        getSelectedTeam().minutes = selectedMinutes;
         remainingSessionSeconds = selectedMinutes * 60;
-        saveTeams();
-        renderTeams();
         customMinutesInput.value = "";
         durationError.textContent = "";
         render();
@@ -1113,10 +1251,7 @@
       }
       if (spinning || pickedIds.size > 0) return;
       selectedMinutes = minutes;
-      getSelectedTeam().minutes = selectedMinutes;
       remainingSessionSeconds = selectedMinutes * 60;
-      saveTeams();
-      renderTeams();
       durationError.textContent = "";
       render();
     });
@@ -1205,7 +1340,6 @@
       }
       names.push(...newNames);
       newNames.forEach(() => pickIds.push(nextPickId++));
-      saveNames();
       input.value = "";
       result.textContent = `Added ${newNames.length} ${newNames.length === 1 ? "name" : "names"}. Ready when you are.`;
       render();
@@ -1218,7 +1352,6 @@
       names = [];
       pickIds = [];
       pickedIds.clear();
-      saveNames();
       rotation = 0;
       result.textContent = "Add some names to get started.";
       render();
