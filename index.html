@@ -33,6 +33,9 @@
     button { cursor: pointer; }
 
     .page { width: min(1040px, 100%); margin: 0 auto; }
+    .site-nav { display: flex; justify-content: flex-start; margin: 0 0 18px; }
+    .site-nav a { color: var(--purple); font-size: 13px; font-weight: 650; text-decoration: none; }
+    .site-nav a:hover { text-decoration: underline; text-underline-offset: 3px; }
     header {
       display: flex;
       justify-content: space-between;
@@ -398,6 +401,9 @@
 </head>
 <body>
   <div class="page">
+    <nav class="site-nav" aria-label="Site navigation">
+      <a href="release-notes.html">Release notes</a>
+    </nav>
     <header>
       <div>
         <p class="eyebrow">The little decision helper</p>
