@@ -480,6 +480,7 @@
     const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_0jbQm-D9JdXYd_Cv76z39g_sEceUY3P";
     const SHARED_STATE_ENDPOINT = `${SUPABASE_URL.replace(/\/+$/, "")}/rest/v1/shared_wheel_state`;
     const SHARED_STATE_ID = "shared";
+    sessionStorage.removeItem("pick-a-name-invite-code");
     if (window.location.hash) {
       window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
     }
