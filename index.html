@@ -1,0 +1,1084 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f5f2">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%236956d8'/%3E%3Cpath d='M16 16V1a15 15 0 0 1 13 7z' fill='%23f7cf71'/%3E%3C/svg%3E">
+  <title>Pick a Name — Spin the Wheel</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: #242323;
+      background: #f6f5f2;
+      font-synthesis: none;
+      text-rendering: optimizeLegibility;
+      -webkit-font-smoothing: antialiased;
+      --muted: #777571;
+      --line: #e8e6e1;
+      --purple: #6956d8;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      min-width: 320px;
+      min-height: 100vh;
+      margin: 0;
+      padding: 48px 24px;
+    }
+
+    button, input { font: inherit; }
+    button { cursor: pointer; }
+
+    .page { width: min(1040px, 100%); margin: 0 auto; }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 24px;
+      margin: 0 0 34px;
+    }
+    .eyebrow {
+      margin: 0 0 9px;
+      color: var(--purple);
+      font-size: 12px;
+      font-weight: 750;
+      letter-spacing: .13em;
+      text-transform: uppercase;
+    }
+    h1 { margin: 0; font-size: clamp(32px, 5vw, 46px); letter-spacing: -.055em; }
+    .intro { margin: 10px 0 0; color: var(--muted); font-size: 16px; }
+    .time-controls {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      width: min(100%, 520px);
+      margin-bottom: 22px;
+    }
+    .team-picker { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+    .team-picker label { color: var(--muted); font-size: 13px; font-weight: 600; }
+    .team-picker select {
+      min-width: 180px;
+      padding: 9px 32px 9px 11px;
+      border: 1px solid #dedcd7;
+      border-radius: 10px;
+      outline: none;
+      color: #4a4845;
+      background: #fff;
+      font: inherit;
+    }
+    .team-picker select:focus { border-color: var(--purple); box-shadow: 0 0 0 3px rgb(105 86 216 / 13%); }
+    .time-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-bottom: 3px; }
+    .time-label { margin-right: 4px; color: var(--muted); font-size: 13px; font-weight: 600; }
+    .time-option {
+      min-width: 77px;
+      padding: 10px 14px;
+      border: 1px solid #dedcd7;
+      border-radius: 10px;
+      color: #4a4845;
+      background: #fff;
+      font-weight: 650;
+      transition: border-color .15s, color .15s, background .15s;
+    }
+    .time-option:hover { border-color: var(--purple); }
+    .time-option[aria-pressed="true"] { border-color: var(--purple); color: #fff; background: var(--purple); }
+    .custom-time-form { display: flex; align-items: center; gap: 6px; }
+    .custom-minutes {
+      width: 82px;
+      padding: 9px 8px;
+      border: 1px solid #dedcd7;
+      border-radius: 10px;
+      outline: none;
+      background: #fff;
+      text-align: center;
+    }
+    .custom-minutes:focus { border-color: var(--purple); box-shadow: 0 0 0 3px rgb(105 86 216 / 13%); }
+    .custom-time-form .time-option { min-width: 0; padding: 9px 11px; }
+    .duration-error { margin: 6px 0 0; color: #a33b3b; font-size: 12px; }
+
+    main {
+      display: grid;
+      grid-template-columns: minmax(0, 1.2fr) minmax(290px, .8fr);
+      gap: 22px;
+      align-items: stretch;
+    }
+
+    .card {
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      background: #fff;
+      box-shadow: 0 8px 30px rgb(42 37 25 / 4%);
+    }
+
+    .wheel-card {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      min-height: 520px;
+      padding: 30px;
+    }
+
+    .wheel-wrap {
+      position: relative;
+      width: min(100%, 430px);
+      aspect-ratio: 1;
+    }
+
+    canvas { display: block; width: 100%; height: 100%; }
+
+    .pointer {
+      position: absolute;
+      z-index: 1;
+      top: -4px;
+      left: 50%;
+      width: 0;
+      height: 0;
+      border-right: 17px solid transparent;
+      border-left: 17px solid transparent;
+      border-top: 31px solid #252323;
+      transform: translateX(-50%);
+      filter: drop-shadow(0 2px 2px rgb(0 0 0 / 15%));
+    }
+
+    .spin-button {
+      min-width: 172px;
+      margin-top: 20px;
+      padding: 14px 28px;
+      border: 0;
+      border-radius: 12px;
+      color: white;
+      background: var(--purple);
+      font-size: 16px;
+      font-weight: 700;
+      box-shadow: 0 5px 12px rgb(105 86 216 / 22%);
+      transition: transform .15s, background .15s, opacity .15s;
+    }
+    .spin-button:hover:not(:disabled) { transform: translateY(-2px); background: #5945c9; }
+    .spin-button:disabled { cursor: not-allowed; opacity: .48; box-shadow: none; }
+
+    .result {
+      min-height: 25px;
+      margin: 13px 0 0;
+      color: var(--muted);
+      font-size: 15px;
+      text-align: center;
+    }
+    .result strong { color: #242323; }
+    .timer-panel {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      width: min(100%, 430px);
+      margin-top: 12px;
+      padding: 13px 16px;
+      border: 1px solid #e6e1fb;
+      border-radius: 12px;
+      background: #f7f5ff;
+    }
+    .timer-panel[hidden] { display: none; }
+    .timer-name { margin: 0; color: #49464f; font-size: 13px; font-weight: 650; }
+    .timer-countdown {
+      color: #342777;
+      font-size: 24px;
+      font-variant-numeric: tabular-nums;
+      font-weight: 750;
+      letter-spacing: -.04em;
+    }
+    .timer-status { min-width: 76px; color: var(--muted); font-size: 12px; text-align: right; }
+
+    .list-card { padding: 27px; }
+    .list-heading { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+    h2 { margin: 0; font-size: 19px; letter-spacing: -.025em; }
+    .count { color: var(--muted); font-size: 13px; }
+    .allocation-summary { margin: 8px 0 0; color: #49464f; font-size: 13px; font-weight: 600; }
+    .hint { margin: 7px 0 21px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+
+    form { display: flex; gap: 9px; }
+    input, textarea {
+      width: 100%;
+      min-width: 0;
+      padding: 12px 13px;
+      border: 1px solid #dedcd7;
+      border-radius: 10px;
+      outline: none;
+      background: #fff;
+    }
+    input:focus, textarea:focus { border-color: var(--purple); box-shadow: 0 0 0 3px rgb(105 86 216 / 13%); }
+    textarea { min-height: 82px; resize: vertical; }
+    form { align-items: stretch; }
+    .add-button {
+      flex: 0 0 auto;
+      padding: 0 17px;
+      border: 0;
+      border-radius: 10px;
+      color: #fff;
+      background: #292827;
+      font-weight: 650;
+    }
+    .add-button:hover { background: #44413f; }
+
+    .name-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 315px;
+      margin: 20px 0 0;
+      padding: 0;
+      overflow-y: auto;
+      list-style: none;
+    }
+    .name-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 43px;
+      padding: 8px 9px 8px 13px;
+      border: 1px solid #efeeeb;
+      border-radius: 10px;
+      background: #fdfdfc;
+      font-size: 14px;
+    }
+    .name-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .time-allocation {
+      flex: 0 0 auto;
+      padding: 5px 8px;
+      border-radius: 7px;
+      color: #5746bc;
+      background: #f0edff;
+      font-size: 12px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    .name-item.picked .name-label { color: #8b8882; text-decoration: line-through; }
+    .picked-badge {
+      flex: 0 0 auto;
+      color: #777571;
+      font-size: 12px;
+      font-weight: 650;
+    }
+    .remove-button {
+      display: grid;
+      width: 27px;
+      height: 27px;
+      place-items: center;
+      border: 0;
+      border-radius: 7px;
+      color: #85827e;
+      background: transparent;
+      font-size: 19px;
+    }
+    .remove-button:hover { color: #a33b3b; background: #f8eeee; }
+    .empty { margin: 22px 0 0; color: var(--muted); font-size: 14px; text-align: center; }
+    .list-actions { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 15px; }
+    .clear-button, .reset-button {
+      padding: 5px 0;
+      border: 0;
+      background: transparent;
+      font-size: 13px;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+    .clear-button {
+      color: var(--muted);
+    }
+    .reset-button {
+      color: var(--purple);
+    }
+    .clear-button:hover { color: #a33b3b; }
+    .reset-button:hover { color: #4936b5; }
+    .team-manager { margin-top: 22px; padding: 25px 27px; }
+    .team-manager-heading { margin-bottom: 18px; }
+    .team-manager-heading p { margin: 6px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+    .team-form { max-width: 510px; }
+    .team-message { min-height: 18px; margin: 8px 0 0; color: #a33b3b; font-size: 13px; }
+    .team-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+      gap: 8px;
+      margin: 14px 0 0;
+      padding: 0;
+      list-style: none;
+    }
+    .team-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      min-height: 43px;
+      padding: 8px 10px 8px 13px;
+      border: 1px solid #efeeeb;
+      border-radius: 10px;
+      background: #fdfdfc;
+      font-size: 14px;
+    }
+    .team-row[aria-current="true"] { border-color: #cbc3f6; background: #faf9ff; }
+    .team-info { min-width: 0; }
+    .team-name-line { display: flex; align-items: center; gap: 5px; font-weight: 650; }
+    .team-details { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; }
+    .team-rename-form { align-items: center; gap: 6px; margin-top: 6px; }
+    .team-edit-input { padding: 7px 8px; }
+    .team-save {
+      flex: 0 0 auto;
+      padding: 7px 9px;
+      border: 0;
+      border-radius: 7px;
+      color: #fff;
+      background: #292827;
+      font-size: 12px;
+      font-weight: 650;
+    }
+    .team-save:hover:not(:disabled) { background: #44413f; }
+    .team-current { margin-left: 6px; color: var(--purple); font-size: 11px; font-weight: 700; }
+    .team-delete {
+      flex: 0 0 auto;
+      padding: 5px 8px;
+      border: 0;
+      border-radius: 7px;
+      color: #777571;
+      background: transparent;
+      font-size: 12px;
+    }
+    .team-delete:hover:not(:disabled) { color: #a33b3b; background: #f8eeee; }
+    .team-delete:disabled { cursor: not-allowed; opacity: .45; }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    @media (max-width: 720px) {
+      body { padding: 32px 16px; }
+      header { flex-direction: column; align-items: flex-start; gap: 18px; margin-bottom: 24px; }
+      .time-controls { width: 100%; }
+      .team-picker { width: 100%; }
+      .team-picker select { flex: 1; min-width: 0; width: auto; }
+      main { grid-template-columns: 1fr; }
+      .wheel-card { min-height: 0; padding: 24px 18px; }
+      .wheel-wrap { width: min(100%, 390px); }
+      .list-card { padding: 23px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header>
+      <div>
+        <p class="eyebrow">The little decision helper</p>
+        <h1>Daily stand-up made easy</h1>
+        <p class="intro">Add your names, give the wheel a spin, and let fate decide.</p>
+      </div>
+    </header>
+
+    <main>
+      <section class="card wheel-card" aria-label="Name picker wheel">
+        <div class="time-controls">
+          <div class="team-picker">
+            <label for="team-select">Team</label>
+            <select id="team-select" aria-label="Select team"></select>
+          </div>
+          <div class="time-picker" role="group" aria-label="Total time to distribute">
+            <span class="time-label">Minutes for selected team</span>
+            <button class="time-option" type="button" data-minutes="15" aria-pressed="true">15 min</button>
+            <button class="time-option" type="button" data-minutes="30" aria-pressed="false">30 min</button>
+            <form class="custom-time-form" id="custom-time-form">
+              <label class="sr-only" for="custom-minutes">Custom minutes (1 to 1440)</label>
+              <input class="custom-minutes" id="custom-minutes" type="number" min="1" max="1440" step="1" placeholder="Custom" inputmode="numeric">
+              <button class="time-option" id="custom-time-submit" type="submit" aria-pressed="false">Set</button>
+            </form>
+          </div>
+          <p class="duration-error" id="duration-error" aria-live="polite"></p>
+        </div>
+        <div class="wheel-wrap">
+          <div class="pointer" aria-hidden="true"></div>
+          <canvas id="wheel" role="img" aria-label="Wheel of names"></canvas>
+        </div>
+        <button class="spin-button" id="spin" type="button">Spin the wheel</button>
+        <p class="result" id="result" aria-live="polite">Add some names to get started.</p>
+        <div class="timer-panel" id="timer-panel" hidden>
+          <p class="timer-name" id="timer-name"></p>
+          <time class="timer-countdown" id="timer-countdown" aria-label="Time remaining">00:00</time>
+          <span class="timer-status" id="timer-status" aria-live="polite"></span>
+        </div>
+      </section>
+
+      <section class="card list-card" aria-labelledby="names-title">
+        <div class="list-heading">
+          <h2 id="names-title">Team members</h2>
+          <span class="count" id="count">0 names</span>
+        </div>
+        <p class="allocation-summary" id="allocation-summary" aria-live="polite"></p>
+        <p class="hint" id="names-hint">Add or remove names for the selected team here.</p>
+        <form id="name-form">
+          <label class="sr-only" for="name-input">Enter one or more names</label>
+          <textarea id="name-input" maxlength="5000" rows="3" placeholder="Alex, Sam, Jordan" autocomplete="off"></textarea>
+          <button class="add-button" type="submit">Add to wheel</button>
+        </form>
+        <ul class="name-list" id="name-list"></ul>
+        <p class="empty" id="empty">No names yet — add one above.</p>
+        <div class="list-actions">
+          <button class="reset-button" id="reset-picks" type="button" hidden>Reset picks</button>
+          <button class="clear-button" id="clear" type="button" hidden>Clear all names</button>
+        </div>
+      </section>
+    </main>
+
+    <section class="card team-manager" aria-labelledby="teams-title">
+      <div class="team-manager-heading">
+        <h2 id="teams-title">Manage teams</h2>
+        <p>Rename teams here. Select one above to edit its members and minutes; add or remove names in that team’s panel.</p>
+      </div>
+      <form class="team-form" id="team-form">
+        <label class="sr-only" for="team-name-input">New team name</label>
+        <input id="team-name-input" type="text" maxlength="30" placeholder="e.g. Design team" autocomplete="off">
+        <button class="add-button" type="submit">Add team</button>
+      </form>
+      <p class="team-message" id="team-message" aria-live="polite"></p>
+      <ul class="team-list" id="team-list"></ul>
+    </section>
+  </div>
+
+  <script>
+    const TEAMS_STORAGE_KEY = "pick-a-name-teams";
+    const SELECTED_TEAM_STORAGE_KEY = "pick-a-name-selected-team";
+    const LEGACY_NAMES_STORAGE_KEY = "pick-a-name-list";
+    const colors = ["#f3a899", "#f7cf71", "#9bc9b8", "#a9b5ed", "#d4ade1", "#f3b86e", "#8dc9d5", "#e7a9c5"];
+    const canvas = document.querySelector("#wheel");
+    const context = canvas.getContext("2d");
+    const form = document.querySelector("#name-form");
+    const input = document.querySelector("#name-input");
+    const list = document.querySelector("#name-list");
+    const count = document.querySelector("#count");
+    const empty = document.querySelector("#empty");
+    const spinButton = document.querySelector("#spin");
+    const clearButton = document.querySelector("#clear");
+    const resetPicksButton = document.querySelector("#reset-picks");
+    const result = document.querySelector("#result");
+    const timerPanel = document.querySelector("#timer-panel");
+    const timerName = document.querySelector("#timer-name");
+    const timerCountdown = document.querySelector("#timer-countdown");
+    const timerStatus = document.querySelector("#timer-status");
+    const allocationSummary = document.querySelector("#allocation-summary");
+    const timeOptions = [...document.querySelectorAll(".time-option")];
+    const fixedTimeOptions = timeOptions.filter(option => option.dataset.minutes);
+    const customTimeForm = document.querySelector("#custom-time-form");
+    const customMinutesInput = document.querySelector("#custom-minutes");
+    const customTimeSubmit = document.querySelector("#custom-time-submit");
+    const durationError = document.querySelector("#duration-error");
+    const teamSelect = document.querySelector("#team-select");
+    const teamForm = document.querySelector("#team-form");
+    const teamNameInput = document.querySelector("#team-name-input");
+    const teamMessage = document.querySelector("#team-message");
+    const teamList = document.querySelector("#team-list");
+    const namesTitle = document.querySelector("#names-title");
+    const namesHint = document.querySelector("#names-hint");
+
+    let teams = loadTeams();
+    let selectedTeamId = loadSelectedTeamId();
+    let names = getSelectedTeam().names;
+    let nextPickId = 0;
+    let pickIds = names.map(() => nextPickId++);
+    const pickedIds = new Set();
+    let selectedMinutes = getSelectedTeam().minutes;
+    customMinutesInput.value = [15, 30].includes(selectedMinutes) ? "" : String(selectedMinutes);
+    let remainingSessionSeconds = selectedMinutes * 60;
+    let rotation = 0;
+    let spinning = false;
+    let activeTimer = null;
+    let timerInterval = null;
+
+    function loadLegacyNames() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(LEGACY_NAMES_STORAGE_KEY) || "[]");
+        return Array.isArray(saved) ? saved.filter(name => typeof name === "string" && name.trim()).slice(0, 100) : [];
+      } catch {
+        return [];
+      }
+    }
+
+    function loadTeams() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(TEAMS_STORAGE_KEY) || "null");
+        if (Array.isArray(saved)) {
+          const ids = new Set();
+          const names = new Set();
+          const validTeams = saved.reduce((loaded, team) => {
+            if (!team || typeof team.id !== "string" || !team.id || typeof team.name !== "string") return loaded;
+            const name = team.name.trim().slice(0, 30);
+            const normalizedName = name.toLocaleLowerCase();
+            if (!name || ids.has(team.id) || names.has(normalizedName)) return loaded;
+            ids.add(team.id);
+            names.add(normalizedName);
+            const teamNames = Array.isArray(team.names)
+              ? team.names.filter(member => typeof member === "string" && member.trim()).slice(0, 100)
+              : [];
+            const savedMinutes = Number(team.minutes);
+            const minutes = Number.isInteger(savedMinutes) && savedMinutes >= 1 && savedMinutes <= 1440
+              ? savedMinutes
+              : loadDuration();
+            loaded.push({ id: team.id, name, names: teamNames, minutes });
+            return loaded;
+          }, []);
+          if (validTeams.length) return validTeams;
+        }
+      } catch {
+        return [{ id: "team-1", name: "Team 1", names: loadLegacyNames(), minutes: loadDuration() }];
+      }
+      return [{ id: "team-1", name: "Team 1", names: loadLegacyNames(), minutes: loadDuration() }];
+    }
+
+    function loadSelectedTeamId() {
+      const saved = localStorage.getItem(SELECTED_TEAM_STORAGE_KEY);
+      return teams.some(team => team.id === saved) ? saved : teams[0].id;
+    }
+
+    function getSelectedTeam() {
+      return teams.find(team => team.id === selectedTeamId);
+    }
+
+    function saveTeams() {
+      localStorage.setItem(TEAMS_STORAGE_KEY, JSON.stringify(teams));
+    }
+
+    function saveNames() {
+      getSelectedTeam().names = names;
+      saveTeams();
+      renderTeams();
+    }
+
+    function loadDuration() {
+      const saved = Number(localStorage.getItem("pick-a-name-duration"));
+      return Number.isInteger(saved) && saved >= 1 && saved <= 1440 ? saved : 15;
+    }
+
+    function getRemainingTimerSeconds() {
+      if (!activeTimer) return 0;
+      return Math.max(0, Math.ceil((activeTimer.endsAt - Date.now()) / 1000));
+    }
+
+    function getRemainingSessionSeconds() {
+      if (!activeTimer) return remainingSessionSeconds;
+      const elapsed = Math.min(activeTimer.durationSeconds, Math.floor((Date.now() - activeTimer.startedAt) / 1000));
+      return Math.max(0, activeTimer.budgetAtStart - elapsed);
+    }
+
+    function getAllocationPoolSeconds() {
+      if (!activeTimer) return remainingSessionSeconds;
+      return Math.max(0, getRemainingSessionSeconds() - getRemainingTimerSeconds());
+    }
+
+    function getShareSeconds(totalSeconds, count, position) {
+      if (!count) return 0;
+      const secondsPerName = Math.floor(totalSeconds / count);
+      const remainder = totalSeconds % count;
+      return secondsPerName + (position < remainder ? 1 : 0);
+    }
+
+    function getAllocatedSeconds(index) {
+      const availableIndexes = getAvailableIndexes();
+      const position = availableIndexes.indexOf(index);
+      if (position === -1) return 0;
+      return getShareSeconds(getAllocationPoolSeconds(), availableIndexes.length, position);
+    }
+
+    function formatDuration(seconds) {
+      const minutes = Math.floor(seconds / 60);
+      const remainingSeconds = seconds % 60;
+      if (remainingSeconds === 0) return `${minutes} min`;
+      if (minutes === 0) return `${remainingSeconds} sec`;
+      return `${minutes}m ${remainingSeconds}s`;
+    }
+
+    function formatClock(seconds) {
+      const minutes = Math.floor(seconds / 60);
+      const remainingSeconds = seconds % 60;
+      return `${String(minutes).padStart(2, "0")}:${String(remainingSeconds).padStart(2, "0")}`;
+    }
+
+    function stopTimer() {
+      if (timerInterval !== null) clearInterval(timerInterval);
+      timerInterval = null;
+      activeTimer = null;
+      timerPanel.hidden = true;
+    }
+
+    function startTimer(name, seconds) {
+      if (timerInterval !== null) clearInterval(timerInterval);
+      const startedAt = Date.now();
+      activeTimer = {
+        name,
+        durationSeconds: seconds,
+        startedAt,
+        endsAt: startedAt + seconds * 1000,
+        budgetAtStart: remainingSessionSeconds
+      };
+      timerName.textContent = `${name}'s turn`;
+      timerStatus.textContent = "Time remaining";
+      timerPanel.hidden = false;
+
+      function updateCountdown() {
+        const remaining = getRemainingTimerSeconds();
+        remainingSessionSeconds = getRemainingSessionSeconds();
+        timerCountdown.textContent = formatClock(remaining);
+        if (remaining === 0) {
+          clearInterval(timerInterval);
+          timerInterval = null;
+          timerStatus.textContent = "Time's up";
+        }
+      }
+
+      updateCountdown();
+      if (seconds > 0) timerInterval = setInterval(updateCountdown, 1000);
+    }
+
+    function getAvailableIndexes() {
+      return names.reduce((indexes, _name, index) => {
+        if (!pickedIds.has(pickIds[index])) indexes.push(index);
+        return indexes;
+      }, []);
+    }
+
+    function renderTeams() {
+      teamSelect.replaceChildren();
+      teamList.replaceChildren();
+      [...teams]
+        .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }))
+        .forEach(team => {
+          const option = document.createElement("option");
+          option.value = team.id;
+          option.textContent = team.name;
+          teamSelect.append(option);
+        });
+      teams.forEach(team => {
+        const item = document.createElement("li");
+        item.className = "team-row";
+        const isCurrent = team.id === selectedTeamId;
+        item.setAttribute("aria-current", String(isCurrent));
+        const info = document.createElement("div");
+        info.className = "team-info";
+        const nameLine = document.createElement("div");
+        nameLine.className = "team-name-line";
+        const label = document.createElement("span");
+        label.textContent = team.name;
+        if (isCurrent) {
+          const current = document.createElement("span");
+          current.className = "team-current";
+          current.textContent = "Current";
+          label.append(current);
+        }
+        nameLine.append(label);
+        const renameForm = document.createElement("form");
+        renameForm.className = "team-rename-form";
+        const nameInput = document.createElement("input");
+        nameInput.className = "team-edit-input";
+        nameInput.type = "text";
+        nameInput.maxLength = 30;
+        nameInput.value = team.name;
+        nameInput.setAttribute("aria-label", `Team name for ${team.name}`);
+        nameInput.disabled = spinning;
+        const saveName = document.createElement("button");
+        saveName.className = "team-save";
+        saveName.type = "submit";
+        saveName.textContent = "Save";
+        saveName.disabled = spinning;
+        renameForm.append(nameInput, saveName);
+        renameForm.addEventListener("submit", event => {
+          event.preventDefault();
+          const name = nameInput.value.trim().slice(0, 30);
+          if (!name) {
+            teamMessage.textContent = "Team names cannot be empty.";
+            nameInput.focus();
+            return;
+          }
+          if (teams.some(entry => entry.id !== team.id && entry.name.toLocaleLowerCase() === name.toLocaleLowerCase())) {
+            teamMessage.textContent = "A team with that name already exists.";
+            nameInput.focus();
+            return;
+          }
+          team.name = name;
+          saveTeams();
+          teamMessage.textContent = `Renamed team to ${name}.`;
+          renderTeams();
+          if (isCurrent) render();
+        });
+        const details = document.createElement("span");
+        details.className = "team-details";
+        details.textContent = `${team.names.length} ${team.names.length === 1 ? "name" : "names"} · ${team.minutes} min`;
+        info.append(nameLine, renameForm, details);
+        const remove = document.createElement("button");
+        remove.className = "team-delete";
+        remove.type = "button";
+        remove.textContent = "Delete";
+        remove.setAttribute("aria-label", `Delete ${team.name} team`);
+        remove.disabled = teams.length === 1 || spinning;
+        remove.addEventListener("click", () => deleteTeam(team.id));
+        item.append(info, remove);
+        teamList.append(item);
+      });
+      teamSelect.value = selectedTeamId;
+    }
+
+    function switchTeam(teamId) {
+      const team = teams.find(entry => entry.id === teamId);
+      if (!team || team.id === selectedTeamId || spinning) return;
+      stopTimer();
+      selectedTeamId = team.id;
+      localStorage.setItem(SELECTED_TEAM_STORAGE_KEY, selectedTeamId);
+      names = team.names;
+      selectedMinutes = team.minutes;
+      customMinutesInput.value = [15, 30].includes(selectedMinutes) ? "" : String(selectedMinutes);
+      durationError.textContent = "";
+      nextPickId = 0;
+      pickIds = names.map(() => nextPickId++);
+      pickedIds.clear();
+      remainingSessionSeconds = selectedMinutes * 60;
+      rotation = 0;
+      result.textContent = `Ready for ${team.name}.`;
+      renderTeams();
+      render();
+    }
+
+    function deleteTeam(teamId) {
+      const team = teams.find(entry => entry.id === teamId);
+      if (!team || teams.length === 1 || spinning) return;
+      if (!window.confirm(`Delete ${team.name} and its saved names?`)) return;
+      teams = teams.filter(entry => entry.id !== teamId);
+      saveTeams();
+      if (team.id === selectedTeamId) {
+        selectedTeamId = teams[0].id;
+        localStorage.setItem(SELECTED_TEAM_STORAGE_KEY, selectedTeamId);
+        stopTimer();
+        names = getSelectedTeam().names;
+        selectedMinutes = getSelectedTeam().minutes;
+        customMinutesInput.value = [15, 30].includes(selectedMinutes) ? "" : String(selectedMinutes);
+        nextPickId = 0;
+        pickIds = names.map(() => nextPickId++);
+        pickedIds.clear();
+        remainingSessionSeconds = selectedMinutes * 60;
+        rotation = 0;
+        result.textContent = `Ready for ${getSelectedTeam().name}.`;
+        render();
+      }
+      teamMessage.textContent = `Deleted ${team.name}.`;
+      renderTeams();
+    }
+
+    teamSelect.addEventListener("change", () => switchTeam(teamSelect.value));
+
+    teamForm.addEventListener("submit", event => {
+      event.preventDefault();
+      if (spinning) return;
+      const name = teamNameInput.value.trim().slice(0, 30);
+      if (!name) {
+        teamMessage.textContent = "Enter a team name.";
+        teamNameInput.focus();
+        return;
+      }
+      if (teams.some(team => team.name.toLocaleLowerCase() === name.toLocaleLowerCase())) {
+        teamMessage.textContent = "A team with that name already exists.";
+        teamNameInput.focus();
+        return;
+      }
+      const team = {
+        id: `team-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        name: name.slice(0, 30),
+        names: [],
+        minutes: selectedMinutes
+      };
+      teams.push(team);
+      saveTeams();
+      teamNameInput.value = "";
+      teamMessage.textContent = "";
+      switchTeam(team.id);
+    });
+
+    input.addEventListener("keydown", event => {
+      if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        form.requestSubmit();
+      }
+    });
+
+    function render() {
+      list.replaceChildren();
+      names.forEach((name, index) => {
+        const item = document.createElement("li");
+        item.className = "name-item";
+        const isPicked = pickedIds.has(pickIds[index]);
+        if (isPicked) item.classList.add("picked");
+        const label = document.createElement("span");
+        label.className = "name-label";
+        label.textContent = name;
+        if (isPicked) {
+          const pickedBadge = document.createElement("span");
+          pickedBadge.className = "picked-badge";
+          pickedBadge.textContent = "Picked";
+          item.append(label, pickedBadge);
+        } else {
+          item.append(label);
+        }
+        if (!isPicked) {
+          const allocation = document.createElement("span");
+          allocation.className = "time-allocation";
+          allocation.textContent = formatDuration(getAllocatedSeconds(index));
+          allocation.setAttribute("aria-label", `${formatDuration(getAllocatedSeconds(index))} allocated`);
+          item.append(allocation);
+        }
+        const remove = document.createElement("button");
+        remove.className = "remove-button";
+        remove.type = "button";
+        remove.textContent = "×";
+        remove.setAttribute("aria-label", `Remove ${name}`);
+        remove.disabled = spinning;
+        remove.addEventListener("click", () => {
+          pickedIds.delete(pickIds[index]);
+          names.splice(index, 1);
+          pickIds.splice(index, 1);
+          saveNames();
+          result.textContent = names.length ? "Ready when you are." : "Add some names to get started.";
+          render();
+        });
+        item.append(remove);
+        list.append(item);
+      });
+
+      const availableIndexes = getAvailableIndexes();
+      count.textContent = pickedIds.size ? `${availableIndexes.length} left` : `${names.length} ${names.length === 1 ? "name" : "names"}`;
+      namesTitle.textContent = `Names in ${getSelectedTeam().name}`;
+      namesHint.textContent = `Add or remove names for ${getSelectedTeam().name}. Separate names with commas or Shift+Enter; spinning early splits unused team time across names still available.`;
+      allocationSummary.textContent = !names.length
+        ? `${selectedMinutes} min total. Add names to split the time.`
+        : availableIndexes.length
+          ? `${formatDuration(getAllocationPoolSeconds())} remaining across ${availableIndexes.length} available ${availableIndexes.length === 1 ? "name" : "names"}.`
+          : "All names have been picked.";
+      timeOptions.forEach(option => {
+        const isCustomOption = option === customTimeSubmit;
+        const isPressed = isCustomOption
+          ? ![15, 30].includes(selectedMinutes)
+          : Number(option.dataset.minutes) === selectedMinutes;
+        option.setAttribute("aria-pressed", isPressed);
+        option.disabled = spinning || pickedIds.size > 0;
+      });
+      customMinutesInput.disabled = spinning || pickedIds.size > 0;
+      teamSelect.disabled = spinning;
+      teamNameInput.disabled = spinning;
+      teamForm.querySelector(".add-button").disabled = spinning;
+      input.disabled = spinning;
+      form.querySelector(".add-button").disabled = spinning;
+      empty.hidden = names.length > 0;
+      list.hidden = names.length === 0;
+      clearButton.hidden = names.length === 0;
+      clearButton.disabled = spinning;
+      resetPicksButton.hidden = pickedIds.size === 0;
+      resetPicksButton.disabled = spinning;
+      spinButton.disabled = availableIndexes.length === 0 || spinning;
+      drawWheel();
+    }
+
+    fixedTimeOptions.forEach(option => {
+      option.addEventListener("click", () => {
+        selectedMinutes = Number(option.dataset.minutes);
+        getSelectedTeam().minutes = selectedMinutes;
+        remainingSessionSeconds = selectedMinutes * 60;
+        saveTeams();
+        renderTeams();
+        customMinutesInput.value = "";
+        durationError.textContent = "";
+        render();
+      });
+    });
+
+    customTimeForm.addEventListener("submit", event => {
+      event.preventDefault();
+      const minutes = Number(customMinutesInput.value);
+      if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) {
+        durationError.textContent = "Enter a whole number from 1 to 1440 minutes.";
+        customMinutesInput.focus();
+        return;
+      }
+      if (spinning || pickedIds.size > 0) return;
+      selectedMinutes = minutes;
+      getSelectedTeam().minutes = selectedMinutes;
+      remainingSessionSeconds = selectedMinutes * 60;
+      saveTeams();
+      renderTeams();
+      durationError.textContent = "";
+      render();
+    });
+
+    function drawWheel() {
+      const bounds = canvas.getBoundingClientRect();
+      if (!bounds.width) return;
+      const size = Math.round(bounds.width * window.devicePixelRatio);
+      if (canvas.width !== size || canvas.height !== size) {
+        canvas.width = size;
+        canvas.height = size;
+      }
+      const scale = size / 400;
+      context.setTransform(scale, 0, 0, scale, 0, 0);
+      context.clearRect(0, 0, 400, 400);
+      const center = 200;
+      const radius = 190;
+      context.save();
+      context.translate(center, center);
+      context.rotate(rotation);
+
+      const availableIndexes = getAvailableIndexes();
+      if (!names.length || !availableIndexes.length) {
+        context.beginPath();
+        context.arc(0, 0, radius, 0, Math.PI * 2);
+        context.fillStyle = "#f0efec";
+        context.fill();
+        context.fillStyle = "#8b8882";
+        context.font = "600 16px system-ui, sans-serif";
+        context.textAlign = "center";
+        context.textBaseline = "middle";
+        context.fillText(names.length ? "Everyone has been picked" : "Your wheel goes here", 0, 0);
+      } else {
+        const slice = (Math.PI * 2) / availableIndexes.length;
+        availableIndexes.forEach((nameIndex, segmentIndex) => {
+          const name = names[nameIndex];
+          const start = segmentIndex * slice - Math.PI / 2;
+          const end = start + slice;
+          context.beginPath();
+          context.moveTo(0, 0);
+          context.arc(0, 0, radius, start, end);
+          context.closePath();
+          context.fillStyle = colors[segmentIndex % colors.length];
+          context.fill();
+          context.strokeStyle = "#fff";
+          context.lineWidth = 2;
+          context.stroke();
+
+          context.save();
+          context.rotate(start + slice / 2);
+          context.textAlign = "right";
+          context.textBaseline = "middle";
+          context.fillStyle = "#282522";
+          context.font = `600 ${Math.max(10, Math.min(16, 215 / availableIndexes.length))}px system-ui, sans-serif`;
+          const label = name.length > 20 ? `${name.slice(0, 19)}…` : name;
+          context.fillText(label, radius - 18, 0, 145);
+          context.restore();
+        });
+      }
+
+      context.restore();
+      context.beginPath();
+      context.arc(center, center, 15, 0, Math.PI * 2);
+      context.fillStyle = "#fff";
+      context.fill();
+      context.strokeStyle = "rgb(0 0 0 / 12%)";
+      context.lineWidth = 1;
+      context.stroke();
+    }
+
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      if (spinning) return;
+      const newNames = input.value.split(/[,\r\n]+/).map(name => name.trim()).filter(Boolean);
+      if (!newNames.length) {
+        input.focus();
+        return;
+      }
+      if (newNames.some(name => name.length > 40)) {
+        result.textContent = "Each name must be 40 characters or fewer.";
+        return;
+      }
+      if (names.length + newNames.length > 100) {
+        result.textContent = `The wheel can hold up to 100 names. There is room for ${100 - names.length} more.`;
+        return;
+      }
+      names.push(...newNames);
+      newNames.forEach(() => pickIds.push(nextPickId++));
+      saveNames();
+      input.value = "";
+      result.textContent = `Added ${newNames.length} ${newNames.length === 1 ? "name" : "names"}. Ready when you are.`;
+      render();
+      input.focus();
+    });
+
+    clearButton.addEventListener("click", () => {
+      stopTimer();
+      remainingSessionSeconds = selectedMinutes * 60;
+      names = [];
+      pickIds = [];
+      pickedIds.clear();
+      saveNames();
+      rotation = 0;
+      result.textContent = "Add some names to get started.";
+      render();
+    });
+
+    resetPicksButton.addEventListener("click", () => {
+      stopTimer();
+      remainingSessionSeconds = selectedMinutes * 60;
+      pickedIds.clear();
+      rotation = 0;
+      result.textContent = "All names are available again.";
+      render();
+    });
+
+    spinButton.addEventListener("click", () => {
+      const availableIndexes = getAvailableIndexes();
+      if (!availableIndexes.length || spinning) return;
+      remainingSessionSeconds = getRemainingSessionSeconds();
+      if (timerInterval !== null) clearInterval(timerInterval);
+      timerInterval = null;
+      activeTimer = null;
+      timerPanel.hidden = true;
+      const winnerSegment = Math.floor(Math.random() * availableIndexes.length);
+      const winnerIndex = availableIndexes[winnerSegment];
+      const winnerName = names[winnerIndex];
+      const winnerId = pickIds[winnerIndex];
+      const winnerSeconds = getShareSeconds(remainingSessionSeconds, availableIndexes.length, winnerSegment);
+      spinning = true;
+      render();
+      result.textContent = "The wheel is spinning…";
+
+      const slice = (Math.PI * 2) / availableIndexes.length;
+      const desiredRotation = -((winnerSegment + 0.5) * slice);
+      const finalRotation = desiredRotation
+        + Math.ceil((rotation + 5 * Math.PI * 2 - desiredRotation) / (Math.PI * 2)) * Math.PI * 2;
+      const startRotation = rotation;
+      const duration = 4200;
+      const startTime = performance.now();
+
+      function animate(now) {
+        const progress = Math.min(1, (now - startTime) / duration);
+        const eased = 1 - Math.pow(1 - progress, 4);
+        rotation = startRotation + (finalRotation - startRotation) * eased;
+        drawWheel();
+        if (progress < 1) {
+          requestAnimationFrame(animate);
+        } else {
+          rotation = finalRotation % (Math.PI * 2);
+          pickedIds.add(winnerId);
+          spinning = false;
+          startTimer(winnerName, winnerSeconds);
+          render();
+          const winner = document.createElement("strong");
+          winner.textContent = winnerName;
+          result.replaceChildren("The wheel picked ", winner, ". This name is out for this session.");
+        }
+      }
+
+      requestAnimationFrame(animate);
+    });
+
+    new ResizeObserver(drawWheel).observe(canvas);
+    saveTeams();
+    localStorage.setItem(SELECTED_TEAM_STORAGE_KEY, selectedTeamId);
+    renderTeams();
+    render();
+  </script>
+</body>
+</html>
