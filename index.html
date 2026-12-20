@@ -694,6 +694,7 @@
         sessionStorage.setItem(INVITE_SESSION_KEY, INVITE_TOKEN);
         window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
         setSharedStatus("Connected — anyone with the invitation link can edit shared teams.");
+        renderTeams();
         render();
         window.setInterval(refreshSharedTeams, 5000);
       } catch (error) {
@@ -875,17 +876,6 @@
           label.append(current);
         }
         nameLine.append(label);
-        const details = document.createElement("span");
-        details.className = "team-details";
-        details.textContent = `${team.names.length} saved ${team.names.length === 1 ? "name" : "names"} · ${team.minutes} min default`;
-
-        const config = document.createElement("details");
-        config.className = "team-config";
-        const configSummary = document.createElement("summary");
-        configSummary.textContent = "Edit team name, permanent names, and default minutes";
-        const configBody = document.createElement("div");
-        configBody.className = "team-config-body";
-
         const renameForm = document.createElement("form");
         renameForm.className = "team-name-form";
         const nameInput = document.createElement("input");
@@ -924,6 +914,16 @@
           renderTeams();
           if (isCurrent) render();
         });
+        const details = document.createElement("span");
+        details.className = "team-details";
+        details.textContent = `${team.names.length} saved ${team.names.length === 1 ? "name" : "names"} · ${team.minutes} min default`;
+
+        const config = document.createElement("details");
+        config.className = "team-config";
+        const configSummary = document.createElement("summary");
+        configSummary.textContent = "Configure permanent names and default minutes";
+        const configBody = document.createElement("div");
+        configBody.className = "team-config-body";
 
         const baseNames = document.createElement("ul");
         baseNames.className = "team-base-names";
@@ -1028,9 +1028,9 @@
           renderTeams();
         });
 
-        configBody.append(renameForm, baseNames, addMembersForm, defaultTimeForm);
+        configBody.append(baseNames, addMembersForm, defaultTimeForm);
         config.append(configSummary, configBody);
-        info.append(nameLine, details, config);
+        info.append(nameLine, renameForm, details, config);
         const remove = document.createElement("button");
         remove.className = "team-delete";
         remove.type = "button";
