@@ -97,6 +97,8 @@
     .custom-minutes:focus { border-color: var(--purple); box-shadow: 0 0 0 3px rgb(105 86 216 / 13%); }
     .custom-time-form .time-option { min-width: 0; padding: 9px 11px; }
     .duration-error { margin: 6px 0 0; color: #a33b3b; font-size: 12px; }
+    .shared-status { margin: 6px 0 0; color: var(--muted); font-size: 12px; text-align: center; }
+    .shared-status[data-state="error"] { color: #a33b3b; }
 
     main {
       display: grid;
@@ -397,6 +399,7 @@
             </form>
           </div>
           <p class="duration-error" id="duration-error" aria-live="polite"></p>
+          <p class="shared-status" id="shared-status" aria-live="polite">Connecting to shared teams…</p>
         </div>
         <div class="wheel-wrap">
           <div class="pointer" aria-hidden="true"></div>
@@ -451,6 +454,10 @@
     const TEAMS_STORAGE_KEY = "pick-a-name-teams";
     const SELECTED_TEAM_STORAGE_KEY = "pick-a-name-selected-team";
     const LEGACY_NAMES_STORAGE_KEY = "pick-a-name-list";
+    const SUPABASE_URL = "https://phrpszrxrjtzuljuthno.supabase.co";
+    const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_0jbQm-D9JdXYd_Cv76z39g_sEceUY3P";
+    const SHARED_STATE_ID = "shared";
+    const SHARED_STATE_ENDPOINT = `${SUPABASE_URL.replace(/\/+$/, "")}/rest/v1/shared_wheel_state`;
     const colors = ["#f3a899", "#f7cf71", "#9bc9b8", "#a9b5ed", "#d4ade1", "#f3b86e", "#8dc9d5", "#e7a9c5"];
     const canvas = document.querySelector("#wheel");
     const context = canvas.getContext("2d");
@@ -481,6 +488,7 @@
     const teamList = document.querySelector("#team-list");
     const namesTitle = document.querySelector("#names-title");
     const namesHint = document.querySelector("#names-hint");
+    const sharedStatus = document.querySelector("#shared-status");
 
     let teams = loadTeams();
     let selectedTeamId = loadSelectedTeamId();
@@ -495,6 +503,11 @@
     let spinning = false;
     let activeTimer = null;
     let timerInterval = null;
+    let sharedDatabaseReady = false;
+    let sharedConnectionPending = Boolean(SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY);
+    let pendingRemoteWrites = 0;
+    let remoteWriteQueue = Promise.resolve();
+    let lastRemoteTeamsSnapshot = "";
 
     function loadLegacyNames() {
       try {
@@ -545,8 +558,149 @@
       return teams.find(team => team.id === selectedTeamId);
     }
 
+    function setSharedStatus(message, state = "connected") {
+      sharedStatus.textContent = message;
+      sharedStatus.dataset.state = state;
+    }
+
+    function normalizeSharedTeams(value) {
+      if (!Array.isArray(value) || !value.length || value.length > 100) {
+        throw new Error("The shared database returned an invalid team list.");
+      }
+      const ids = new Set();
+      const normalizedNames = new Set();
+      return value.map(team => {
+        if (!team || typeof team.id !== "string" || !team.id || typeof team.name !== "string") {
+          throw new Error("The shared database returned an invalid team.");
+        }
+        const name = team.name.trim().slice(0, 30);
+        const normalizedName = name.toLocaleLowerCase();
+        if (!name || ids.has(team.id) || normalizedNames.has(normalizedName)) {
+          throw new Error("The shared database contains an empty or duplicate team name.");
+        }
+        if (!Array.isArray(team.names) || team.names.length > 100
+          || team.names.some(member => typeof member !== "string" || !member.trim() || member.length > 40)) {
+          throw new Error(`The shared database returned invalid names for ${name}.`);
+        }
+        const minutes = Number(team.minutes);
+        if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) {
+          throw new Error(`The shared database returned an invalid time for ${name}.`);
+        }
+        ids.add(team.id);
+        normalizedNames.add(normalizedName);
+        return { id: team.id, name, names: [...team.names], minutes };
+      });
+    }
+
+    async function fetchSharedTeams() {
+      const response = await fetch(`${SHARED_STATE_ENDPOINT}?select=teams&id=eq.${encodeURIComponent(SHARED_STATE_ID)}`, {
+        headers: {
+          apikey: SUPABASE_PUBLISHABLE_KEY,
+          Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`
+        }
+      });
+      if (!response.ok) throw new Error(`Supabase returned HTTP ${response.status}.`);
+      const rows = await response.json();
+      if (!Array.isArray(rows) || !rows.length) return null;
+      return normalizeSharedTeams(rows[0].teams);
+    }
+
+    async function writeSharedTeams(sharedTeams) {
+      const response = await fetch(`${SHARED_STATE_ENDPOINT}?on_conflict=id`, {
+        method: "POST",
+        headers: {
+          apikey: SUPABASE_PUBLISHABLE_KEY,
+          Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+          "Content-Type": "application/json",
+          Prefer: "resolution=merge-duplicates,return=minimal"
+        },
+        body: JSON.stringify({ id: SHARED_STATE_ID, teams: sharedTeams })
+      });
+      if (!response.ok) throw new Error(`Supabase returned HTTP ${response.status}.`);
+    }
+
+    function applySharedTeams(sharedTeams) {
+      teams = normalizeSharedTeams(sharedTeams);
+      localStorage.setItem(TEAMS_STORAGE_KEY, JSON.stringify(teams));
+      if (!teams.some(team => team.id === selectedTeamId)) selectedTeamId = teams[0].id;
+      localStorage.setItem(SELECTED_TEAM_STORAGE_KEY, selectedTeamId);
+      names = getSelectedTeam().names;
+      selectedMinutes = getSelectedTeam().minutes;
+      customMinutesInput.value = [15, 30].includes(selectedMinutes) ? "" : String(selectedMinutes);
+      nextPickId = 0;
+      pickIds = names.map(() => nextPickId++);
+      pickedIds.clear();
+      remainingSessionSeconds = selectedMinutes * 60;
+      rotation = 0;
+      stopTimer();
+      result.textContent = `Shared team data loaded for ${getSelectedTeam().name}.`;
+      renderTeams();
+      render();
+    }
+
+    async function connectSharedDatabase() {
+      try {
+        let sharedTeams = await fetchSharedTeams();
+        if (!sharedTeams) {
+          await writeSharedTeams(teams);
+          sharedTeams = await fetchSharedTeams();
+        }
+        if (!sharedTeams) throw new Error("The shared team record could not be created.");
+        applySharedTeams(sharedTeams);
+        lastRemoteTeamsSnapshot = JSON.stringify(sharedTeams);
+        sharedDatabaseReady = true;
+        sharedConnectionPending = false;
+        setSharedStatus("Connected — anyone with the page can edit shared teams.");
+        render();
+        window.setInterval(refreshSharedTeams, 5000);
+      } catch (error) {
+        sharedConnectionPending = false;
+        setSharedStatus("Shared database setup failed. Check the Supabase table and access policies.", "error");
+        console.error("Could not connect to shared team data.", error);
+        render();
+      }
+    }
+
+    async function refreshSharedTeams() {
+      if (!sharedDatabaseReady || pendingRemoteWrites) return;
+      try {
+        const sharedTeams = await fetchSharedTeams();
+        if (!sharedTeams) throw new Error("The shared team record is missing.");
+        const snapshot = JSON.stringify(sharedTeams);
+        if (snapshot === lastRemoteTeamsSnapshot) return;
+        if (spinning || pickedIds.size || activeTimer) {
+          setSharedStatus("Shared changes will load after this round is reset.", "pending");
+          return;
+        }
+        applySharedTeams(sharedTeams);
+        lastRemoteTeamsSnapshot = snapshot;
+        setSharedStatus("Shared team changes received.");
+      } catch (error) {
+        sharedDatabaseReady = false;
+        setSharedStatus("Shared data stopped syncing. Check your connection and Supabase settings.", "error");
+        console.error("Could not refresh shared team data.", error);
+      }
+    }
+
     function saveTeams() {
       localStorage.setItem(TEAMS_STORAGE_KEY, JSON.stringify(teams));
+      if (!sharedDatabaseReady) return;
+      const snapshot = teams.map(team => ({ ...team, names: [...team.names] }));
+      pendingRemoteWrites += 1;
+      remoteWriteQueue = remoteWriteQueue
+        .then(() => writeSharedTeams(snapshot))
+        .then(() => {
+          lastRemoteTeamsSnapshot = JSON.stringify(snapshot);
+          setSharedStatus("Changes saved to the shared database.");
+        })
+        .catch(error => {
+          sharedDatabaseReady = false;
+          setSharedStatus("Changes are saved only in this browser; shared sync failed.", "error");
+          console.error("Could not save shared team data.", error);
+        })
+        .finally(() => {
+          pendingRemoteWrites -= 1;
+        });
     }
 
     function saveNames() {
@@ -684,12 +838,12 @@
         nameInput.maxLength = 30;
         nameInput.value = team.name;
         nameInput.setAttribute("aria-label", `Team name for ${team.name}`);
-        nameInput.disabled = spinning;
+        nameInput.disabled = spinning || sharedConnectionPending;
         const saveName = document.createElement("button");
         saveName.className = "team-save";
         saveName.type = "submit";
         saveName.textContent = "Save";
-        saveName.disabled = spinning;
+        saveName.disabled = spinning || sharedConnectionPending;
         renameForm.append(nameInput, saveName);
         renameForm.addEventListener("submit", event => {
           event.preventDefault();
@@ -719,7 +873,7 @@
         remove.type = "button";
         remove.textContent = "Delete";
         remove.setAttribute("aria-label", `Delete ${team.name} team`);
-        remove.disabled = teams.length === 1 || spinning;
+        remove.disabled = teams.length === 1 || spinning || sharedConnectionPending;
         remove.addEventListener("click", () => deleteTeam(team.id));
         item.append(info, remove);
         teamList.append(item);
@@ -838,7 +992,7 @@
         remove.type = "button";
         remove.textContent = "×";
         remove.setAttribute("aria-label", `Remove ${name}`);
-        remove.disabled = spinning;
+        remove.disabled = spinning || sharedConnectionPending;
         remove.addEventListener("click", () => {
           pickedIds.delete(pickIds[index]);
           names.splice(index, 1);
@@ -866,21 +1020,21 @@
           ? ![15, 30].includes(selectedMinutes)
           : Number(option.dataset.minutes) === selectedMinutes;
         option.setAttribute("aria-pressed", isPressed);
-        option.disabled = spinning || pickedIds.size > 0;
+        option.disabled = spinning || pickedIds.size > 0 || sharedConnectionPending;
       });
-      customMinutesInput.disabled = spinning || pickedIds.size > 0;
-      teamSelect.disabled = spinning;
-      teamNameInput.disabled = spinning;
-      teamForm.querySelector(".add-button").disabled = spinning;
-      input.disabled = spinning;
-      form.querySelector(".add-button").disabled = spinning;
+      customMinutesInput.disabled = spinning || pickedIds.size > 0 || sharedConnectionPending;
+      teamSelect.disabled = spinning || sharedConnectionPending;
+      teamNameInput.disabled = spinning || sharedConnectionPending;
+      teamForm.querySelector(".add-button").disabled = spinning || sharedConnectionPending;
+      input.disabled = spinning || sharedConnectionPending;
+      form.querySelector(".add-button").disabled = spinning || sharedConnectionPending;
       empty.hidden = names.length > 0;
       list.hidden = names.length === 0;
       clearButton.hidden = names.length === 0;
-      clearButton.disabled = spinning;
+      clearButton.disabled = spinning || sharedConnectionPending;
       resetPicksButton.hidden = pickedIds.size === 0;
-      resetPicksButton.disabled = spinning;
-      spinButton.disabled = availableIndexes.length === 0 || spinning;
+      resetPicksButton.disabled = spinning || sharedConnectionPending;
+      spinButton.disabled = availableIndexes.length === 0 || spinning || sharedConnectionPending;
       drawWheel();
     }
 
@@ -1079,6 +1233,11 @@
     localStorage.setItem(SELECTED_TEAM_STORAGE_KEY, selectedTeamId);
     renderTeams();
     render();
+    if (sharedConnectionPending) {
+      void connectSharedDatabase();
+    } else {
+      setSharedStatus("Local-only mode; team changes are not shared.", "error");
+    }
   </script>
 </body>
 </html>
