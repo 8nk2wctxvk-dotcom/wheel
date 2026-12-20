@@ -1109,21 +1109,29 @@
       if (!sharedDatabaseReady || !INVITE_TOKEN) return;
       const inviteUrl = `${PUBLIC_PAGE_URL}#invite=${encodeURIComponent(INVITE_TOKEN)}`;
       try {
-        if (navigator.share) {
-          await navigator.share({ title: "Daily stand-up made easy", url: inviteUrl });
-          setSharedStatus("Invite link ready to share.");
-          return;
-        }
-        if (navigator.clipboard?.writeText) {
+        try {
+          if (!navigator.clipboard?.writeText) throw new Error("Clipboard API unavailable.");
           await navigator.clipboard.writeText(inviteUrl);
-          setSharedStatus("Invite link copied to clipboard.");
-          return;
+        } catch (clipboardError) {
+          const copyField = document.createElement("textarea");
+          copyField.value = inviteUrl;
+          copyField.setAttribute("readonly", "");
+          copyField.style.position = "fixed";
+          copyField.style.opacity = "0";
+          document.body.append(copyField);
+          let copied = false;
+          try {
+            copyField.select();
+            copied = document.execCommand("copy");
+          } finally {
+            copyField.remove();
+          }
+          if (!copied) throw clipboardError;
         }
-        window.prompt("Copy this invite link:", inviteUrl);
+        setSharedStatus("Invite link copied to clipboard.");
       } catch (error) {
-        if (error.name === "AbortError") return;
-        setSharedStatus("Couldn't share the invite link. Copy it from the address bar.", "error");
-        console.error("Could not share the invite link.", error);
+        setSharedStatus("Couldn't copy the invite link. Check clipboard permissions and try again.", "error");
+        console.error("Could not copy the invite link.", error);
       }
     });
 
