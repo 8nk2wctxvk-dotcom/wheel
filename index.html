@@ -469,7 +469,10 @@
     const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_0jbQm-D9JdXYd_Cv76z39g_sEceUY3P";
     const SUPABASE_RPC_ENDPOINT = `${SUPABASE_URL.replace(/\/+$/, "")}/rest/v1/rpc`;
     const PUBLIC_PAGE_URL = "https://8nk2wctxvk-dotcom.github.io/wheel/";
-    const INVITE_TOKEN = new URLSearchParams(window.location.hash.slice(1)).get("key") || "";
+    const INVITE_SESSION_KEY = "pick-a-name-invite-code";
+    const INVITE_TOKEN = new URLSearchParams(window.location.hash.slice(1)).get("invite")
+      || sessionStorage.getItem(INVITE_SESSION_KEY)
+      || "";
     const colors = ["#f3a899", "#f7cf71", "#9bc9b8", "#a9b5ed", "#d4ade1", "#f3b86e", "#8dc9d5", "#e7a9c5"];
     const canvas = document.querySelector("#wheel");
     const context = canvas.getContext("2d");
@@ -666,6 +669,8 @@
         lastRemoteTeamsSnapshot = JSON.stringify(sharedTeams);
         sharedDatabaseReady = true;
         sharedConnectionPending = false;
+        sessionStorage.setItem(INVITE_SESSION_KEY, INVITE_TOKEN);
+        window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
         setSharedStatus("Connected — anyone with the invitation link can edit shared teams.");
         render();
         window.setInterval(refreshSharedTeams, 5000);
@@ -954,7 +959,7 @@
 
     shareLinkButton.addEventListener("click", async () => {
       if (!sharedDatabaseReady || !INVITE_TOKEN) return;
-      const inviteUrl = `${PUBLIC_PAGE_URL}#key=${encodeURIComponent(INVITE_TOKEN)}`;
+      const inviteUrl = `${PUBLIC_PAGE_URL}#invite=${encodeURIComponent(INVITE_TOKEN)}`;
       try {
         if (navigator.share) {
           await navigator.share({ title: "Daily stand-up made easy", url: inviteUrl });
