@@ -24,7 +24,7 @@ revoke all on table public.shared_wheel_state from public, anon, authenticated;
 grant usage on schema public to anon;
 
 insert into public.shared_wheel_access (id, token_hash)
-values ('shared', '3bcbc2a07d40c0f5fdb9e2f75385c06acb43bb2f88401477219c3b5342f42868')
+values ('shared', 'ab37e2e2307d9cfbf96d8651ce74d3bb40c0589e04815dc97acb0c13df83f153')
 on conflict (id) do update
 set token_hash = excluded.token_hash;
 
