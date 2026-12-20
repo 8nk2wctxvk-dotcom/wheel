@@ -193,6 +193,7 @@
       font-weight: 750;
       letter-spacing: -.04em;
     }
+    .timer-countdown.overtime { color: #b42318; font-weight: 800; }
     .timer-status { min-width: 76px; color: var(--muted); font-size: 12px; text-align: right; }
 
     .list-card { padding: 27px; }
@@ -752,7 +753,7 @@
 
     function getRemainingSessionSeconds() {
       if (!activeTimer) return remainingSessionSeconds;
-      const elapsed = Math.min(activeTimer.durationSeconds, Math.floor((Date.now() - activeTimer.startedAt) / 1000));
+      const elapsed = Math.max(0, Math.floor((Date.now() - activeTimer.startedAt) / 1000));
       return Math.max(0, activeTimer.budgetAtStart - elapsed);
     }
 
@@ -812,17 +813,17 @@
 
       function updateCountdown() {
         const remaining = getRemainingTimerSeconds();
+        const isOvertime = Date.now() >= activeTimer.endsAt;
+        const overtime = Math.max(0, Math.floor((Date.now() - activeTimer.endsAt) / 1000));
         remainingSessionSeconds = getRemainingSessionSeconds();
-        timerCountdown.textContent = formatClock(remaining);
-        if (remaining === 0) {
-          clearInterval(timerInterval);
-          timerInterval = null;
-          timerStatus.textContent = "Time's up";
-        }
+        timerCountdown.textContent = isOvertime ? `+${formatClock(overtime)}` : formatClock(remaining);
+        timerCountdown.classList.toggle("overtime", isOvertime);
+        timerCountdown.setAttribute("aria-label", isOvertime ? "Time over" : "Time remaining");
+        timerStatus.textContent = isOvertime ? "Overtime" : "Time remaining";
       }
 
       updateCountdown();
-      if (seconds > 0) timerInterval = setInterval(updateCountdown, 1000);
+      timerInterval = setInterval(updateCountdown, 1000);
     }
 
     function getAvailableIndexes() {
