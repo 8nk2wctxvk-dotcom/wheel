@@ -73,16 +73,6 @@
       font: inherit;
     }
     .team-picker select:focus { border-color: var(--purple); box-shadow: 0 0 0 3px rgb(105 86 216 / 13%); }
-    .share-button {
-      padding: 9px 12px;
-      border: 1px solid #dedcd7;
-      border-radius: 10px;
-      color: #4a4845;
-      background: #fff;
-      font-weight: 650;
-    }
-    .share-button:hover:not(:disabled) { border-color: var(--purple); color: var(--purple); }
-    .share-button:disabled { cursor: not-allowed; opacity: .48; }
     .time-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-bottom: 3px; }
     .time-label { margin-right: 4px; color: var(--muted); font-size: 13px; font-weight: 600; }
     .time-option {
@@ -419,7 +409,6 @@
           <div class="team-picker">
             <label for="team-select">Team</label>
             <select id="team-select" aria-label="Select team"></select>
-            <button class="share-button" id="share-link" type="button" disabled>Share link</button>
           </div>
           <div class="time-picker" role="group" aria-label="Total time to distribute">
             <span class="time-label">Minutes this session</span>
@@ -489,12 +478,11 @@
     const LEGACY_NAMES_STORAGE_KEY = "pick-a-name-list";
     const SUPABASE_URL = "https://phrpszrxrjtzuljuthno.supabase.co";
     const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_0jbQm-D9JdXYd_Cv76z39g_sEceUY3P";
-    const SUPABASE_RPC_ENDPOINT = `${SUPABASE_URL.replace(/\/+$/, "")}/rest/v1/rpc`;
-    const PUBLIC_PAGE_URL = "https://8nk2wctxvk-dotcom.github.io/wheel/";
-    const INVITE_SESSION_KEY = "pick-a-name-invite-code";
-    const INVITE_TOKEN = new URLSearchParams(window.location.hash.slice(1)).get("invite")
-      || sessionStorage.getItem(INVITE_SESSION_KEY)
-      || "";
+    const SHARED_STATE_ENDPOINT = `${SUPABASE_URL.replace(/\/+$/, "")}/rest/v1/shared_wheel_state`;
+    const SHARED_STATE_ID = "shared";
+    if (window.location.hash) {
+      window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
+    }
     const colors = ["#f3a899", "#f7cf71", "#9bc9b8", "#a9b5ed", "#d4ade1", "#f3b86e", "#8dc9d5", "#e7a9c5"];
     const canvas = document.querySelector("#wheel");
     const context = canvas.getContext("2d");
@@ -519,7 +507,6 @@
     const customTimeSubmit = document.querySelector("#custom-time-submit");
     const durationError = document.querySelector("#duration-error");
     const teamSelect = document.querySelector("#team-select");
-    const shareLinkButton = document.querySelector("#share-link");
     const teamForm = document.querySelector("#team-form");
     const teamNameInput = document.querySelector("#team-name-input");
     const teamMessage = document.querySelector("#team-message");
@@ -628,29 +615,28 @@
     }
 
     async function fetchSharedTeams() {
-      const response = await fetch(`${SUPABASE_RPC_ENDPOINT}/read_shared_wheel_state`, {
-        method: "POST",
+      const response = await fetch(`${SHARED_STATE_ENDPOINT}?select=teams&id=eq.${encodeURIComponent(SHARED_STATE_ID)}`, {
         headers: {
           apikey: SUPABASE_PUBLISHABLE_KEY,
-          Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({ p_access_token: INVITE_TOKEN })
+          Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`
+        }
       });
       if (!response.ok) throw new Error(`Supabase returned HTTP ${response.status}.`);
-      const sharedTeams = await response.json();
-      return sharedTeams ? normalizeSharedTeams(sharedTeams) : null;
+      const rows = await response.json();
+      if (!Array.isArray(rows) || !rows.length) return null;
+      return normalizeSharedTeams(rows[0].teams);
     }
 
     async function writeSharedTeams(sharedTeams) {
-      const response = await fetch(`${SUPABASE_RPC_ENDPOINT}/write_shared_wheel_state`, {
+      const response = await fetch(`${SHARED_STATE_ENDPOINT}?on_conflict=id`, {
         method: "POST",
         headers: {
           apikey: SUPABASE_PUBLISHABLE_KEY,
           Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
-          "Content-Type": "application/json"
+          "Content-Type": "application/json",
+          Prefer: "resolution=merge-duplicates,return=minimal"
         },
-        body: JSON.stringify({ p_access_token: INVITE_TOKEN, p_teams: sharedTeams })
+        body: JSON.stringify({ id: SHARED_STATE_ID, teams: sharedTeams })
       });
       if (!response.ok) throw new Error(`Supabase returned HTTP ${response.status}.`);
     }
@@ -676,10 +662,6 @@
     }
 
     async function connectSharedDatabase() {
-      if (!INVITE_TOKEN) {
-        setSharedStatus("Open the invitation link to access shared teams.", "error");
-        return;
-      }
       try {
         let sharedTeams = await fetchSharedTeams();
         if (!sharedTeams) {
@@ -691,15 +673,16 @@
         lastRemoteTeamsSnapshot = JSON.stringify(sharedTeams);
         sharedDatabaseReady = true;
         sharedConnectionPending = false;
-        sessionStorage.setItem(INVITE_SESSION_KEY, INVITE_TOKEN);
-        window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
-        setSharedStatus("Connected — anyone with the invitation link can edit shared teams.");
+        setSharedStatus("Connected — shared team settings are public.");
         renderTeams();
         render();
         window.setInterval(refreshSharedTeams, 5000);
       } catch (error) {
-        setSharedStatus("Could not verify this invitation link or connect to shared data.", "error");
+        sharedConnectionPending = false;
+        setSharedStatus("Could not connect to shared data. Check the Supabase table and public access policies.", "error");
         console.error("Could not connect to shared team data.", error);
+        renderTeams();
+        render();
       }
     }
 
@@ -1110,36 +1093,6 @@
 
     teamSelect.addEventListener("change", () => switchTeam(teamSelect.value));
 
-    shareLinkButton.addEventListener("click", async () => {
-      if (!sharedDatabaseReady || !INVITE_TOKEN) return;
-      const inviteUrl = `${PUBLIC_PAGE_URL}#invite=${encodeURIComponent(INVITE_TOKEN)}`;
-      try {
-        try {
-          if (!navigator.clipboard?.writeText) throw new Error("Clipboard API unavailable.");
-          await navigator.clipboard.writeText(inviteUrl);
-        } catch (clipboardError) {
-          const copyField = document.createElement("textarea");
-          copyField.value = inviteUrl;
-          copyField.setAttribute("readonly", "");
-          copyField.style.position = "fixed";
-          copyField.style.opacity = "0";
-          document.body.append(copyField);
-          let copied = false;
-          try {
-            copyField.select();
-            copied = document.execCommand("copy");
-          } finally {
-            copyField.remove();
-          }
-          if (!copied) throw clipboardError;
-        }
-        setSharedStatus("Invite link copied to clipboard.");
-      } catch (error) {
-        setSharedStatus("Couldn't copy the invite link. Check clipboard permissions and try again.", "error");
-        console.error("Could not copy the invite link.", error);
-      }
-    });
-
     teamForm.addEventListener("submit", event => {
       event.preventDefault();
       if (spinning) return;
@@ -1235,7 +1188,6 @@
       });
       customMinutesInput.disabled = spinning || pickedIds.size > 0 || sharedConnectionPending;
       teamSelect.disabled = spinning || sharedConnectionPending;
-      shareLinkButton.disabled = !sharedDatabaseReady || sharedConnectionPending;
       teamNameInput.disabled = spinning || sharedConnectionPending;
       teamForm.querySelector(".add-button").disabled = spinning || sharedConnectionPending;
       input.disabled = spinning || sharedConnectionPending;
