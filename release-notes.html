@@ -57,7 +57,7 @@
           </li>
           <li>
             <h3>Turn countdown and overtime</h3>
-            <p>A countdown starts when a name is picked. When time runs out, a bold red counter starts at +00:00 and counts up. On the next spin, overtime is deducted from the remaining names’ time, down to a minimum of zero. Reset the picks to start another round.</p>
+            <p>A countdown starts when a name is picked. When time runs out, a bold red counter starts at +00:00 and counts up. Overtime is deducted from the remaining names’ time, down to a minimum of zero. Use Finish turn to stop the timer, including for the final speaker. Reset the picks to start another round.</p>
           </li>
           <li>
             <h3>Teams with saved defaults</h3>
@@ -70,6 +70,14 @@
           <li>
             <h3>Shared team data</h3>
             <p>When the shared database is configured, team settings sync for everyone visiting the public page. Anyone can edit the shared teams.</p>
+          </li>
+          <li>
+            <h3>Team speaking statistics</h3>
+            <p>View each person’s recorded speaking time for the selected team over the last 7 or 30 days. Time runs from selection until the next spin, Finish turn, or leaving the page, and includes overtime. Statistics are public and shared across devices once the <a href="https://github.com/8nk2wctxvk-dotcom/wheel/blob/main/statistics-setup.sql">statistics setup SQL</a> has been run in Supabase. Earlier turns cannot be recovered.</p>
+          </li>
+          <li>
+            <h3>Dark wheel page</h3>
+            <p>The main wheel page now uses a dark theme, including the team controls and timer.</p>
           </li>
         </ul>
       </section>
