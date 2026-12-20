@@ -528,6 +528,7 @@
     customMinutesInput.value = [15, 30].includes(selectedMinutes) ? "" : String(selectedMinutes);
     let remainingSessionSeconds = selectedMinutes * 60;
     let rotation = 0;
+    let landedWheelNames = null;
     let spinning = false;
     let activeTimer = null;
     let timerInterval = null;
@@ -831,6 +832,16 @@
       }, []);
     }
 
+    function randomIndex(count) {
+      const range = 2 ** 32;
+      const limit = range - (range % count);
+      const value = new Uint32Array(1);
+      do {
+        window.crypto.getRandomValues(value);
+      } while (value[0] >= limit);
+      return value[0] % count;
+    }
+
     function renderTeams() {
       teamSelect.replaceChildren();
       teamList.replaceChildren();
@@ -1128,7 +1139,8 @@
       }
     });
 
-    function render() {
+    function render(preserveLandedWheel = false) {
+      if (!preserveLandedWheel) landedWheelNames = null;
       list.replaceChildren();
       names.forEach((name, index) => {
         const item = document.createElement("li");
@@ -1245,8 +1257,8 @@
       context.translate(center, center);
       context.rotate(rotation);
 
-      const availableIndexes = getAvailableIndexes();
-      if (!names.length || !availableIndexes.length) {
+      const wheelNames = landedWheelNames || getAvailableIndexes().map(index => names[index]);
+      if (!wheelNames.length) {
         context.beginPath();
         context.arc(0, 0, radius, 0, Math.PI * 2);
         context.fillStyle = "#f0efec";
@@ -1257,9 +1269,8 @@
         context.textBaseline = "middle";
         context.fillText(names.length ? "Everyone has been picked" : "Your wheel goes here", 0, 0);
       } else {
-        const slice = (Math.PI * 2) / availableIndexes.length;
-        availableIndexes.forEach((nameIndex, segmentIndex) => {
-          const name = names[nameIndex];
+        const slice = (Math.PI * 2) / wheelNames.length;
+        wheelNames.forEach((name, segmentIndex) => {
           const start = segmentIndex * slice - Math.PI / 2;
           const end = start + slice;
           context.beginPath();
@@ -1277,7 +1288,7 @@
           context.textAlign = "right";
           context.textBaseline = "middle";
           context.fillStyle = "#282522";
-          context.font = `600 ${Math.max(10, Math.min(16, 215 / availableIndexes.length))}px system-ui, sans-serif`;
+          context.font = `600 ${Math.max(10, Math.min(16, 215 / wheelNames.length))}px system-ui, sans-serif`;
           const label = name.length > 20 ? `${name.slice(0, 19)}…` : name;
           context.fillText(label, radius - 18, 0, 145);
           context.restore();
@@ -1341,12 +1352,19 @@
     spinButton.addEventListener("click", () => {
       const availableIndexes = getAvailableIndexes();
       if (!availableIndexes.length || spinning) return;
+      let winnerSegment;
+      try {
+        winnerSegment = randomIndex(availableIndexes.length);
+      } catch (error) {
+        console.error("Could not select a random name.", error);
+        result.textContent = "Could not choose a random name. Please try again.";
+        return;
+      }
       remainingSessionSeconds = getRemainingSessionSeconds();
       if (timerInterval !== null) clearInterval(timerInterval);
       timerInterval = null;
       activeTimer = null;
       timerPanel.hidden = true;
-      const winnerSegment = Math.floor(Math.random() * availableIndexes.length);
       const winnerIndex = availableIndexes[winnerSegment];
       const winnerName = names[winnerIndex];
       const winnerId = pickIds[winnerIndex];
@@ -1372,10 +1390,11 @@
           requestAnimationFrame(animate);
         } else {
           rotation = finalRotation % (Math.PI * 2);
+          landedWheelNames = availableIndexes.map(index => names[index]);
           pickedIds.add(winnerId);
           spinning = false;
           startTimer(winnerName, winnerSeconds);
-          render();
+          render(true);
           const winner = document.createElement("strong");
           winner.textContent = winnerName;
           result.replaceChildren("The wheel picked ", winner, ". This name is out for this session.");
